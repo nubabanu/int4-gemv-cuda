@@ -36,18 +36,25 @@ __device__ __forceinline__ uint32_t word_of(const uint4& v, int j) {
   return j == 0 ? v.x : j == 1 ? v.y : j == 2 ? v.z : v.w;
 }
 
+// The two float16 values in a 32-bit word (the lower address in the low 16 bits) as floats.
+__device__ __forceinline__ void half2_bits_to_float(uint32_t w, float& lo, float& hi) {
+  lo = __half2float(__ushort_as_half(static_cast<unsigned short>(w & 0xFFFFu)));
+  hi = __half2float(__ushort_as_half(static_cast<unsigned short>(w >> 16)));
+}
+
 // Eight float16 values with one 128-bit load, converted to float.
 __device__ __forceinline__ void load_half8(const __half* p, float (&v)[8]) {
   const uint4 raw = __ldg(reinterpret_cast<const uint4*>(p));
-  const uint32_t words[4] = {raw.x, raw.y, raw.z, raw.w};
-#pragma unroll
-  for (int i = 0; i < 4; ++i) {
-    __half2 h;
-    *reinterpret_cast<uint32_t*>(&h) = words[i];
-    const float2 f = __half22float2(h);
-    v[2 * i] = f.x;
-    v[2 * i + 1] = f.y;
-  }
+  half2_bits_to_float(raw.x, v[0], v[1]);
+  half2_bits_to_float(raw.y, v[2], v[3]);
+  half2_bits_to_float(raw.z, v[4], v[5]);
+  half2_bits_to_float(raw.w, v[6], v[7]);
+}
+
+// Two floats rounded to float16 and packed into one 32-bit word, the first in the low 16 bits.
+__device__ __forceinline__ uint32_t float2_to_half2_bits(float lo, float hi) {
+  return static_cast<uint32_t>(__half_as_ushort(__float2half_rn(lo))) |
+         (static_cast<uint32_t>(__half_as_ushort(__float2half_rn(hi))) << 16);
 }
 
 // y[m, n] = sum_k x[m, k] * (q[n, k] - 8) * s[n, k / G], for m < M <= MT, rounded to float16.
@@ -166,13 +173,10 @@ __global__ void w4_dequant_kernel(const uint4* __restrict__ qweight, const __hal
 #pragma unroll
     for (int j = 0; j < kWordsPerChunk; ++j) {
       const uint32_t word = word_of(wq, j);
-      uint32_t o[4];
-#pragma unroll
-      for (int i = 0; i < 4; ++i) {
-        const __half2 h = __floats2half2_rn(nibble_minus_8(word, 2 * i) * s, nibble_minus_8(word, 2 * i + 1) * s);
-        o[i] = *reinterpret_cast<const uint32_t*>(&h);
-      }
-      out[j] = make_uint4(o[0], o[1], o[2], o[3]);
+      out[j] = make_uint4(float2_to_half2_bits(nibble_minus_8(word, 0) * s, nibble_minus_8(word, 1) * s),
+                          float2_to_half2_bits(nibble_minus_8(word, 2) * s, nibble_minus_8(word, 3) * s),
+                          float2_to_half2_bits(nibble_minus_8(word, 4) * s, nibble_minus_8(word, 5) * s),
+                          float2_to_half2_bits(nibble_minus_8(word, 6) * s, nibble_minus_8(word, 7) * s));
     }
   }
 }

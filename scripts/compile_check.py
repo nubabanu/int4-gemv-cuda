@@ -128,13 +128,11 @@ def main(argv: list[str] | None = None) -> int:
         print(f"sm_{arch}: ok")
 
     names = demangle(sorted({k["mangled"] for k in kernels}))
-    print(f"\n{'kernel':<60} {'arch':<7} {'regs':>5} {'spill st':>9} {'spill ld':>9}")
+    print(f"\n{'kernel':<40} {'arch':<7} {'regs':>5} {'stack':>6} {'spill st':>9} {'spill ld':>9}", flush=True)
     for k in kernels:
         short = names[k["mangled"]].split("(")[0]
-        print(
-            f"{short:<60} {k['arch']:<7} {k.get('registers', -1):>5} {k.get('spill_stores', -1):>9} "
-            f"{k.get('spill_loads', -1):>9}"
-        )
+        counts = [k.get(key, -1) for key in ("registers", "stack", "spill_stores", "spill_loads")]
+        print(f"{short:<40} {k['arch']:<7} {counts[0]:>5} {counts[1]:>6} {counts[2]:>9} {counts[3]:>9}", flush=True)
     if not kernels:
         raise SystemExit("ptxas reported no w4 kernels")
     spills = [k for k in kernels if k.get("spill_stores", 0) or k.get("spill_loads", 0)]
