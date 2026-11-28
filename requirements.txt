@@ -1,0 +1,3 @@
+# The runner needs torch with CUDA and nvcc (Colab has both). numpy is used for the reference.
+numpy>=1.26
+ninja

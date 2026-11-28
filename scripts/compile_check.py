@@ -1,0 +1,144 @@
+"""Compile the extension without a GPU, the way load_inline would, and report registers and spills.
+
+The C++ part (declarations and the generated Python bindings) goes through the host compiler, the
+CUDA part through nvcc once per architecture, with ptxas printing registers and spills per kernel.
+Nothing is linked or run. CI runs this in an nvidia/cuda devel container with the CPU build of
+torch, whose headers include the CUDA parts.
+
+python scripts/compile_check.py --arch 75 80 90 --no-spills
+"""
+
+import argparse
+import os
+import re
+import shutil
+import subprocess
+import sys
+import sysconfig
+import tempfile
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+import torch
+from torch.utils import cpp_extension
+
+from w4.ops import CUDA_FLAGS, extension_sources
+
+
+def module_def(functions: list[str]) -> str:
+    lines = ["PYBIND11_MODULE(TORCH_EXTENSION_NAME, m) {"]
+    lines += [f'm.def("{f}", torch::wrap_pybind_function({f}), "{f}");' for f in functions]
+    lines.append("}")
+    return "\n".join(lines) + "\n"
+
+
+def run(cmd: list[str]) -> str:
+    print("$", " ".join(cmd[:3]), "...", cmd[-1] if not cmd[-1].startswith("-") else "", flush=True)
+    proc = subprocess.run(cmd, capture_output=True, text=True)
+    output = proc.stdout + proc.stderr
+    if proc.returncode != 0:
+        print(output)
+        raise SystemExit(f"compile failed: exit code {proc.returncode}")
+    return output
+
+
+def demangle(names: list[str]) -> dict[str, str]:
+    tool = shutil.which("c++filt")
+    if not tool or not names:
+        return {n: n for n in names}
+    out = subprocess.run([tool], input="\n".join(names), capture_output=True, text=True).stdout.splitlines()
+    return dict(zip(names, out, strict=False))
+
+
+def parse_ptxas(text: str) -> list[dict]:
+    rows, current = [], None
+    for line in text.splitlines():
+        m = re.search(r"Compiling entry function '(\S+)' for '(sm_\d+a?)'", line)
+        if m:
+            current = {"mangled": m.group(1), "arch": m.group(2)}
+            rows.append(current)
+            continue
+        if current is None:
+            continue
+        m = re.search(r"(\d+) bytes stack frame, (\d+) bytes spill stores, (\d+) bytes spill loads", line)
+        if m:
+            current["stack"], current["spill_stores"], current["spill_loads"] = map(int, m.groups())
+        m = re.search(r"Used (\d+) registers", line)
+        if m:
+            current["registers"] = int(m.group(1))
+    return [r for r in rows if r["mangled"].startswith("_ZN2w4")]
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--arch", nargs="+", default=["75", "80", "90"])
+    ap.add_argument("--no-spills", action="store_true", help="fail if a kernel spills registers")
+    ap.add_argument("--cuda-home", default=os.environ.get("CUDA_HOME", "/usr/local/cuda"))
+    args = ap.parse_args(argv)
+
+    cpp, cuda, functions = extension_sources()
+    tmp = Path(tempfile.mkdtemp(prefix="w4-compile-"))
+    main_cpp = tmp / "main.cpp"
+    main_cpp.write_text("#include <torch/extension.h>\n" + cpp + "\n" + module_def(functions), encoding="utf-8")
+    cuda_cu = tmp / "cuda.cu"
+    cuda_cu.write_text(
+        "#include <torch/types.h>\n#include <cuda.h>\n#include <cuda_runtime.h>\n" + cuda, encoding="utf-8"
+    )
+
+    includes = [*cpp_extension.include_paths("cpu"), os.path.join(args.cuda_home, "include")]
+    includes.append(sysconfig.get_paths()["include"])
+    inc = [f"-I{p}" for p in includes]
+    defs = [
+        "-DTORCH_EXTENSION_NAME=w4ext",
+        "-DTORCH_API_INCLUDE_EXTENSION_H",
+        f"-D_GLIBCXX_USE_CXX11_ABI={int(torch._C._GLIBCXX_USE_CXX11_ABI)}",
+    ]
+
+    cxx = os.environ.get("CXX", "c++")
+    run([cxx, "-std=c++20", "-fPIC", "-O1", "-Wall", *inc, *defs, "-c", "-o", str(tmp / "main.o"), str(main_cpp)])
+    print("host part (declarations and bindings): ok")
+
+    nvcc = os.path.join(args.cuda_home, "bin", "nvcc")
+    print(run([nvcc, "--version"]).strip().splitlines()[-1])
+    kernels = []
+    for arch in args.arch:
+        out = run(
+            [
+                nvcc,
+                "-std=c++20",
+                *cpp_extension.COMMON_NVCC_FLAGS,
+                *CUDA_FLAGS,
+                f"-gencode=arch=compute_{arch},code=sm_{arch}",
+                "-Xptxas=-v",
+                "--compiler-options",
+                "-fPIC",
+                *inc,
+                *defs,
+                "-c",
+                "-o",
+                str(tmp / f"cuda_{arch}.o"),
+                str(cuda_cu),
+            ]
+        )
+        kernels += parse_ptxas(out)
+        print(f"sm_{arch}: ok")
+
+    names = demangle(sorted({k["mangled"] for k in kernels}))
+    print(f"\n{'kernel':<60} {'arch':<7} {'regs':>5} {'spill st':>9} {'spill ld':>9}")
+    for k in kernels:
+        short = names[k["mangled"]].split("(")[0]
+        print(
+            f"{short:<60} {k['arch']:<7} {k.get('registers', -1):>5} {k.get('spill_stores', -1):>9} "
+            f"{k.get('spill_loads', -1):>9}"
+        )
+    if not kernels:
+        raise SystemExit("ptxas reported no w4 kernels")
+    spills = [k for k in kernels if k.get("spill_stores", 0) or k.get("spill_loads", 0)]
+    if spills and args.no_spills:
+        raise SystemExit(f"{len(spills)} kernel builds spill registers")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
