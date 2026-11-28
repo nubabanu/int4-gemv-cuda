@@ -7,8 +7,9 @@ run. Everything below is open until a real run says otherwise.
 
 - [ ] `load_inline` builds on Colab (needs nvcc and ninja; the notebook installs ninja). Note how long it takes.
 - [ ] `kernel_resources` in results.json: registers per kernel and `local_bytes`. In the CI
-      compile, `w4_gemv_kernel<2>` spills 4 bytes on sm_80 and sm_90 (48 registers, every other
-      kernel spills nothing). Check whether batch 2 looks out of line in the sweep; if it does,
+      compile, `w4_gemv_kernel<2>` spills 4 bytes (48 registers; nvcc 12.8 on sm_80 and sm_90,
+      nvcc 13.5 on sm_90). Every other
+      kernel spills nothing. Check whether batch 2 looks out of line in the sweep; if it does,
       try `#pragma unroll 1` on the chunk loop or a register hint.
 
 ## GPU facts
