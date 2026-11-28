@@ -93,6 +93,9 @@ def main(argv: list[str] | None = None) -> int:
         "-DTORCH_EXTENSION_NAME=w4ext",
         "-DTORCH_API_INCLUDE_EXTENSION_H",
         f"-D_GLIBCXX_USE_CXX11_ABI={int(torch._C._GLIBCXX_USE_CXX11_ABI)}",
+        # The CPU build of torch lacks one header that CUDA builds generate (it only sets an
+        # export macro); torch's headers offer this switch to do without it.
+        "-DC10_CUDA_NO_CMAKE_CONFIGURE_FILE",
     ]
 
     cxx = os.environ.get("CXX", "c++")
