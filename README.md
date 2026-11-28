@@ -124,8 +124,8 @@ python -m w4.report results/<gpu>/results.json --readme README.md --tag <gpu>
 
 `--quick` runs two shapes and two batch sizes. Without a GPU, `pytest` runs the tests and
 `python run_bench.py --dry-run --out dry-run-results` runs the whole runner with CPU stand-ins for
-the kernels (its numbers mean nothing). CI does both and also compiles the CUDA code with nvcc for
-sm_75, sm_80 and sm_90 and fails if a kernel spills registers.
+the kernels (its numbers mean nothing). CI does both and also compiles the CUDA code with nvcc 12.8
+and 13.5 for sm_75, sm_80 and sm_90, and prints the registers and spills of every kernel.
 
 ## Limits
 

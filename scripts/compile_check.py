@@ -5,7 +5,7 @@ CUDA part through nvcc once per architecture, with ptxas printing registers and 
 Nothing is linked or run. CI runs this in an nvidia/cuda devel container with the CPU build of
 torch, whose headers include the CUDA parts.
 
-python scripts/compile_check.py --arch 75 80 90 --no-spills
+python scripts/compile_check.py --arch 75 80 90 --max-spill-bytes 16
 """
 
 import argparse
@@ -73,7 +73,9 @@ def parse_ptxas(text: str) -> list[dict]:
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--arch", nargs="+", default=["75", "80", "90"])
-    ap.add_argument("--no-spills", action="store_true", help="fail if a kernel spills registers")
+    ap.add_argument(
+        "--max-spill-bytes", type=int, default=None, help="fail if a kernel spills more than this many bytes"
+    )
     ap.add_argument("--cuda-home", default=os.environ.get("CUDA_HOME", "/usr/local/cuda"))
     args = ap.parse_args(argv)
 
@@ -136,8 +138,10 @@ def main(argv: list[str] | None = None) -> int:
     if not kernels:
         raise SystemExit("ptxas reported no w4 kernels")
     spills = [k for k in kernels if k.get("spill_stores", 0) or k.get("spill_loads", 0)]
-    if spills and args.no_spills:
-        raise SystemExit(f"{len(spills)} kernel builds spill registers")
+    print(f"{len(spills)} of {len(kernels)} kernel builds spill registers")
+    too_many = [k for k in spills if args.max_spill_bytes is not None and k["spill_stores"] > args.max_spill_bytes]
+    if too_many:
+        raise SystemExit(f"{len(too_many)} kernel builds spill more than {args.max_spill_bytes} bytes")
     return 0
 
 

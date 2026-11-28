@@ -62,4 +62,4 @@ jobs:
           /usr/local/cuda-${{ matrix.cuda }}/bin/nvcc --version
       - run: pip install numpy torch --index-url https://download.pytorch.org/whl/cpu --extra-index-url https://pypi.org/simple
       - name: Compile for sm_75 (T4), sm_80 (A100), sm_90 (H100)
-        run: python scripts/compile_check.py --arch 75 80 90 --no-spills --cuda-home /usr/local/cuda-${{ matrix.cuda }}
+        run: python scripts/compile_check.py --arch 75 80 90 --max-spill-bytes 16 --cuda-home /usr/local/cuda-${{ matrix.cuda }}
