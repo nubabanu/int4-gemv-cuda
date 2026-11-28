@@ -18,7 +18,8 @@ Every result is checked against a float64 reference.
 ## Results
 
 The tables below are written by `python -m w4.report` from the result files. There are no GPU
-numbers yet: the code is ready and tested on a CPU, and the first GPU run is the next step.
+numbers yet. The CUDA code compiles in CI and everything around it is tested on a CPU, but the
+kernels have not run on a GPU. `TODO-first-gpu-run.md` lists what that first run has to confirm.
 
 ### Colab T4
 
