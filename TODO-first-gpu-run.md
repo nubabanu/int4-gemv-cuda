@@ -1,7 +1,7 @@
 # What to check on the first GPU run
 
-The CUDA code has only been compiled (CI, nvcc 12.8 and 13.5, sm_75, sm_80, sm_90). It has never
-run. Everything below is open until a real run says otherwise.
+The list below is for each new GPU. The first run was on an RTX 3050 Laptop GPU on 30 Nov 2026; what
+it showed is at the end. The T4 and H100 runs are still open.
 
 ## Build
 
@@ -65,3 +65,30 @@ for the build and 2 to 4 minutes for the run, with tinygemm included.
   With torch in `C:\Users\nuba\.venvs\cuda`, run from a `vcvars64` shell with `TORCH_CUDA_ARCH_LIST=8.6` and
   `--out results/rtx3050-laptop`. The peak bandwidth then comes from the driver: the datasheet table has no entry
   for this laptop part.
+
+## What the laptop run showed (RTX 3050 Laptop GPU, 30 Nov 2026, `results/rtx3050-laptop/`)
+
+- Build: `load_inline` built on Windows with MSVC 14.44 and nvcc 13.0 for sm_86 in about a minute
+  (52.6 s in a separate build before the run; the run itself reported "ready after 39 s").
+- `w4_gemv_kernel<2>` spills 8 bytes here (48 registers), against 4 bytes in the CI compile; every
+  other kernel spills nothing. Batch 2 is not out of line in the sweep: it is between batch 1 and
+  batch 4 on three layers and faster than batch 1 on 8192 x 8192, where the clock changed most.
+- GPU facts: memory clock 5501 MHz and bus width 128 bits from the driver, so the peak (176 GB/s)
+  came from the device attributes; there is no datasheet entry for this laptop part. The plain read
+  kernel reached 167 GB/s, 94.6 % of peak.
+- Correctness: all 144 cases passed, including batches 3 and 40 and the shapes 1001 x 384 and
+  8 x 128. torch on the GPU quantized to the same bits as NumPy. tinygemm passed on sm_86.
+- Timing: every record is `cuda_graph`, no `graph_error`. Every layer is larger than three times
+  the 1.5 MB L2, so `weight_copies` is 1 everywhere, and no `pct_peak_bandwidth` is above 100.
+- fp16 cuBLAS at batch 1 reached 153 GB/s on 4096 x 4096, near the read kernel; on the other three
+  layers its medians are far lower (67 to 82 GB/s) while its fastest repetitions reach 95 to 157 GB/s.
+- The spread is not small: p10 to p90 is up to 113 % of the median. The cause is the clock, not the
+  number of repetitions: in `gpu-log.csv` the SM clock moved between 307 and 1867 MHz under load,
+  with power capping and thermal slowdown reported. More repetitions (`--reps 200`) would keep the
+  GPU busy longer and throttle it more, so they would not help on this machine.
+- The fused kernel's time rises from batch 2 or 4 on, against a prediction of batch 5 at the
+  driver's 1057 MHz clock rate; with the clock moving this much, the comparison is not a test.
+- At batch 1 the fused kernel's medians are 38 to 65 % of the read kernel's bandwidth, its fastest
+  repetitions 93 to 102 %. Profiling with Nsight Compute is still to do, preferably on a GPU that
+  holds its clock.
+- Run time: 69 s in all, including the build.

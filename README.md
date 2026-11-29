@@ -17,9 +17,92 @@ Every result is checked against a float64 reference.
 
 ## Results
 
-The tables below are written by `python -m w4.report` from the result files. There are no GPU
-numbers yet. The CUDA code compiles in CI and everything around it is tested on a CPU, but the
-kernels have not run on a GPU. `TODO-first-gpu-run.md` lists what that first run has to confirm.
+The tables below are written by `python -m w4.report` from the result files. The first GPU run
+was on a laptop, on 30 Nov 2026: an NVIDIA GeForce RTX 3050 Laptop GPU (sm_86, 16 SMs, 4 GB, 1.5 MB
+L2, 176 GB/s peak from the driver's memory clock and bus width), driver 621.40, torch 2.12.0+cu130
+with CUDA 13.0, Windows 11, with the default settings of `run_bench.py` (all four shapes, batches 1
+to 32, 50 repetitions of about 3 ms each). Every kernel passed every correctness case. The T4 and
+H100 runs are still to do. `TODO-first-gpu-run.md` lists what each run has to confirm and what the
+laptop run showed.
+
+### RTX 3050 Laptop GPU (a laptop GPU result)
+
+The laptop GPU did not hold its clock. In the once-a-second log of the run
+(`results/rtx3050-laptop/gpu-log.csv`) it heated from 65 to 88 C in the 30 s it was busy, its SM
+clock ranged from 307 to 1867 MHz (median 896 MHz over those 30 samples) while the memory
+clock stayed at 5621 MHz, and the driver reported power capping and thermal slowdown. That is why
+many timings have a wide p10 to p90 spread, up to 113 % of the median. The medians mix clock states;
+the log does not tie a clock to each repetition. At batch 1 the fastest repetition of the fused
+kernel (`time_us_min`) reached 155 to 169 GB/s on the four layers, about what the plain read kernel
+reached (167 GB/s median), against medians of 63 to 107 GB/s. The speedups over fp16 depend on
+which clock state each measurement caught; on this GPU they say less than the fastest repetitions.
+The predicted crossover batch uses the 1057 MHz the driver reports as the SM clock rate, so on this
+GPU, whose clock moved between 307 and 1867 MHz, it is not a test of the prediction.
+
+<!-- results:rtx3050-laptop:start -->
+
+GPU: NVIDIA GeForce RTX 3050 Laptop GPU, peak DRAM bandwidth 176 GB/s (device attributes: 2 x memory clock x bus width), a plain read kernel reached 167 GB/s (94.6% of peak), torch 2.12.0+cu130, CUDA 13.0. File: `results/rtx3050-laptop/results.json`.
+
+Batch 1 (one token, the decode case):
+
+| Layer (N x K) | Kernel | Time, median (p10 to p90) | Achieved bandwidth | Share of peak | Speedup over fp16 |
+|---|---|---|---|---|---|
+| 4096 x 4096 | 4-bit fused (this repo) | 80.6 us (57.2 to 85.6) | 107 GB/s | 61.1% | 2.72x |
+| 4096 x 4096 | 4-bit torch tinygemm (bf16) | 94.1 us (88.0 to 114.7) | 92 GB/s | 52.3% | 2.33x |
+| 4096 x 4096 | 4-bit naive: dequantize, then cuBLAS | 579.1 us (567.1 to 628.7) | 15 GB/s | 8.5% | 0.38x |
+| 4096 x 4096 | fp16 cuBLAS (torch.mm) | 219.6 us (198.4 to 229.8) | 153 GB/s | 86.8% | baseline |
+| 11008 x 4096 | 4-bit fused (this repo) | 249.8 us (152.3 to 282.5) | 93 GB/s | 52.9% | 5.40x |
+| 11008 x 4096 | 4-bit torch tinygemm (bf16) | 293.9 us (253.9 to 385.0) | 79 GB/s | 45.0% | 4.59x |
+| 11008 x 4096 | 4-bit naive: dequantize, then cuBLAS | 1631.2 us (1615.8 to 1743.8) | 14 GB/s | 8.1% | 0.83x |
+| 11008 x 4096 | fp16 cuBLAS (torch.mm) | 1350.1 us (579.7 to 1357.5) | 67 GB/s | 38.0% | baseline |
+| 4096 x 11008 | 4-bit fused (this repo) | 263.9 us (151.5 to 274.4) | 88 GB/s | 50.1% | 4.18x |
+| 4096 x 11008 | 4-bit torch tinygemm (bf16) | 327.7 us (310.9 to 409.1) | 71 GB/s | 40.4% | 3.37x |
+| 4096 x 11008 | 4-bit naive: dequantize, then cuBLAS | 2141.7 us (2127.9 to 2157.0) | 11 GB/s | 6.2% | 0.52x |
+| 4096 x 11008 | fp16 cuBLAS (torch.mm) | 1104.4 us (613.6 to 1213.1) | 82 GB/s | 46.4% | baseline |
+| 8192 x 8192 | 4-bit fused (this repo) | 545.6 us (210.1 to 585.3) | 63 GB/s | 36.1% | 3.56x |
+| 8192 x 8192 | 4-bit torch tinygemm (bf16) | 644.4 us (479.1 to 732.5) | 54 GB/s | 30.5% | 3.01x |
+| 8192 x 8192 | 4-bit naive: dequantize, then cuBLAS | 3632.1 us (3338.2 to 3702.8) | 10 GB/s | 5.4% | 0.53x |
+| 8192 x 8192 | fp16 cuBLAS (torch.mm) | 1941.0 us (1696.1 to 1947.7) | 69 GB/s | 39.3% | baseline |
+
+Fused kernel over the batch (time, share of peak bandwidth, speedup over fp16):
+
+| Batch | 4096 x 4096 | 11008 x 4096 | 4096 x 11008 | 8192 x 8192 |
+|---|---|---|---|---|
+| 1 | 80.6 us, 61%, 2.72x fp16 | 249.8 us, 53%, 5.40x fp16 | 263.9 us, 50%, 4.18x fp16 | 545.6 us, 36%, 3.56x fp16 |
+| 2 | 116.3 us, 42%, 2.12x fp16 | 278.7 us, 48%, 2.68x fp16 | 327.7 us, 40%, 3.18x fp16 | 501.9 us, 39%, 3.29x fp16 |
+| 4 | 154.0 us, 32%, 1.63x fp16 | 429.5 us, 31%, 1.72x fp16 | 436.5 us, 30%, 1.84x fp16 | 875.2 us, 23%, 1.89x fp16 |
+| 8 | 271.2 us, 18%, 0.97x fp16 | 745.0 us, 18%, 1.03x fp16 | 841.2 us, 16%, 1.24x fp16 | 1789.2 us, 11%, 0.93x fp16 |
+| 16 | 552.4 us, 9%, 0.47x fp16 | 1560.9 us, 9%, 0.51x fp16 | 1941.8 us, 7%, 0.54x fp16 | 4026.4 us, 5%, 0.41x fp16 |
+| 32 | 1470.5 us, 4%, 0.22x fp16 | 4068.4 us, 3%, 0.22x fp16 | 4554.2 us, 3%, 0.25x fp16 | 8877.1 us, 2%, 0.18x fp16 |
+
+Where the fused kernel stops being bandwidth bound:
+
+| Layer (N x K) | Batch where time passes 1.2x batch 1 (measured) | Same, predicted from the FP32 instruction count |
+|---|---|---|
+| 4096 x 4096 | 2 | 5 |
+| 11008 x 4096 | 4 | 5 |
+| 4096 x 11008 | 2 | 5 |
+| 8192 x 8192 | 4 | 5 |
+
+Correctness against a float64 reference:
+
+| Kernel | Reference | Cases | Passed | Worst relative error | Worst max error / max output |
+|---|---|---|---|---|---|
+| 4-bit fused (this repo) | float64, same 4-bit weights | 40 | 40 | 2.16e-04 | 4.45e-04 |
+| 4-bit torch tinygemm (bf16) | float64, same 4-bit weights, bfloat16 scales and x | 32 | 32 | 2.15e-03 | 3.96e-03 |
+| 4-bit naive: dequantize, then cuBLAS | float64, same 4-bit weights | 40 | 40 | 3.51e-04 | 6.48e-04 |
+| fp16 cuBLAS (torch.mm) | float64, float16 weights | 32 | 32 | 3.06e-04 | 6.39e-04 |
+
+Error of the 4-bit format itself, against the float16 weights:
+
+| Layer (N x K) | Weight error, relative | Output error, relative | Same q and scales as NumPy |
+|---|---|---|---|
+| 4096 x 4096 | 0.1173 | 0.1173 | yes |
+| 11008 x 4096 | 0.1173 | 0.1171 | not checked |
+| 4096 x 11008 | 0.1172 | 0.1173 | not checked |
+| 8192 x 8192 | 0.1173 | 0.1176 | not checked |
+
+<!-- results:rtx3050-laptop:end -->
 
 ### Colab T4
 
@@ -122,6 +205,10 @@ python run_bench.py --out results/<gpu>
 python -m w4.report results/<gpu>/results.json --readme README.md --tag <gpu>
 ```
 
+On Windows, run these from a Visual Studio developer shell (`vcvars64.bat`), with a torch build
+whose CUDA version has the same major version as nvcc. The laptop run used torch 2.12.0+cu130 with
+nvcc 13.0, MSVC 14.44 and `TORCH_CUDA_ARCH_LIST=8.6`.
+
 `--quick` runs two shapes and two batch sizes. Without a GPU, `pytest` runs the tests and
 `python run_bench.py --dry-run --out dry-run-results` runs the whole runner with CPU stand-ins for
 the kernels (its numbers mean nothing). CI does both and also compiles the CUDA code with nvcc 12.8
@@ -146,7 +233,8 @@ so whole-model numbers will differ.
 The theoretical peak bandwidth is not reachable in practice. That is why the plain read kernel is
 measured as well.
 
-The Colab T4 is a shared machine whose clocks can change during a run.
+The Colab T4 is a shared machine whose clocks can change during a run. The RTX 3050 Laptop GPU
+changed its clock during the run because of heat and power limits (see its section above).
 
 tinygemm reads a bfloat16 scale and a bfloat16 zero per group, 2 bytes more than this format.
 Its bandwidth is counted with the bytes of this format, so it is slightly understated.
@@ -159,4 +247,6 @@ Its bandwidth is counted with the bytes of this format, so it is slightly unders
 - `w4/bench.py`, timing; `w4/schema.py`, the layout of `results.json`; `w4/report.py`, the tables
 - `run_bench.py`, the runner; `scripts/compile_check.py`, the nvcc check in CI
 - `scripts/make_notebooks.py` writes both notebooks from the source files
-- `TODO-first-gpu-run.md`, what to check on the first GPU run
+- `TODO-first-gpu-run.md`, what to check on each first GPU run, and what the laptop run showed
+- `results/rtx3050-laptop/`, the laptop run: `results.json` and the GPU log `gpu-log.csv`
+- `DECISIONS.md`, the choices made for the laptop run
