@@ -29,10 +29,10 @@ would leave out the batch sweep.
 
 ## The peak bandwidth comes from the device attributes
 
-There is no datasheet entry for this GPU in `w4/gpus.py`: laptop makers set the memory clock of
-the RTX 3050 Laptop GPU, so one datasheet value would be wrong for some laptops. The runner reads
-the memory clock and bus width from the driver instead, and the plain read kernel measures what is
-reachable. Rejected: adding a datasheet value I cannot tie to this laptop.
+There is no datasheet entry for this GPU in `w4/gpus.py`, and I have no datasheet value that I can
+tie to this laptop's memory configuration. The runner reads the memory clock and bus width from
+the driver instead, and the plain read kernel measures what is reachable. Rejected: adding a
+datasheet value from a general product page.
 
 ## A GPU log next to the results
 
