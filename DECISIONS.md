@@ -49,3 +49,20 @@ reading before the run, which cannot show throttling during it.
 comes from the clock moving, and 200 repetitions would keep the GPU busy four times as long and
 heat it more. The run is kept as it is, with the log, and the README says which numbers the clock
 changes affect. Rejected: a rerun that cannot remove the cause.
+
+## Magic-constant IEEE-754 nibble unpacking and unified INT32/FP32 pipe accounting
+
+Each 4-bit weight `q` in `0..15` is unpacked into the low mantissa bits of `0x4B000000` (`2^23` in
+IEEE-754 binary32) and shifted by subtracting `2^23 + 8 = 8388616.0f`, replacing `I2F` int-to-float
+conversion instructions with bitwise mask/OR plus one `FADD`. In `w4/roofline.py`,
+`fused_fp32_instructions` counts only FP32 pipe instructions as a lower-bound compute time; on
+`sm_80+` architectures half of the 128 FP32 lanes share the unified INT32/FP32 datapath with
+nibble-extraction bit ops, making the pure-FP32 crossover batch an upper bound. Rejected: `int2float`
+intrinsics (`__int2float_rn`), which issue on the narrower conversion unit.
+
+## Static checks, module boundaries, and notebook generation
+
+`ruff`, `mypy --strict` (`w4/py.typed`), `vulture`, and `import-linter` run in CI alongside the CPU
+tests, CUDA `nvcc` compilation (`sm_75`, `sm_80`, `sm_90` under CUDA 12.8 and 13.5 with register-spill
+caps), and `scripts/make_notebooks.py --check`. Rejected: hand-maintained notebooks, which drift from
+the kernel and reference sources.

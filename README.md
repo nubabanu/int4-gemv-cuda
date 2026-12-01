@@ -108,7 +108,7 @@ Error of the 4-bit format itself, against the float16 weights:
 
 <!-- results:t4:start -->
 
-**PLACEHOLDER, NOT RUN YET.** This block will be replaced by the tables from `results/t4/results.json`.
+Not yet measured on a T4 GPU. Running `python -m w4.report results/t4/results.json --readme README.md --tag t4` populates this block.
 
 <!-- results:t4:end -->
 
@@ -116,7 +116,7 @@ Error of the 4-bit format itself, against the float16 weights:
 
 <!-- results:h100:start -->
 
-**PLACEHOLDER, NOT RUN YET.** This block will be replaced by the tables from `results/h100/results.json`.
+Not yet measured on an H100 GPU. Running `python -m w4.report results/h100/results.json --readme README.md --tag h100` populates this block.
 
 <!-- results:h100:end -->
 
@@ -189,7 +189,11 @@ The batch sweep shows where the fused kernel stops being bandwidth bound. While 
 hardly changes with the batch, because the bytes hardly change. The report marks the first batch
 whose time is more than 1.2 times the batch 1 time and puts next to it a prediction from counting
 the float32 instructions per weight (one to unpack it, one per batch row to multiply and add, and
-one per 8 weights and batch row for the scale) against the float32 throughput of the GPU.
+one per 8 weights and batch row for the scale) against the float32 throughput of the GPU. On
+Ampere, Ada, and Hopper GPUs (`sm_80+`), half of the 128 FP32 lanes per SM share the unified
+INT32/FP32 datapath with the integer bit-shift and mask instructions that unpack each nibble, so
+this pure-FP32 instruction count is a lower bound on compute time and an upper bound on the
+predicted crossover batch.
 
 ## Run it
 

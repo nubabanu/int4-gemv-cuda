@@ -57,15 +57,6 @@ it showed is at the end. The T4 and H100 runs are still open.
 Colab T4: about 2 minutes for the build and 3 to 8 minutes for the run. H100: about 1 to 2 minutes
 for the build and 2 to 4 minutes for the run, with tinygemm included.
 
-## Where to run (notes of 28 Nov 2026)
-
-- Colab in her application account is blocked until its Google storage is freed (Drive quota exceeded on upload).
-- Her PC has an RTX 3050 Laptop GPU (4 GB, sm_86), CUDA 13.0 nvcc and MSVC 14.44. What is missing is torch for
-  CUDA 13.0 (`torch==2.12.0+cu130`, about 3 GB from download-r2.pytorch.org); the download stalled on a slow line.
-  With torch in `C:\Users\nuba\.venvs\cuda`, run from a `vcvars64` shell with `TORCH_CUDA_ARCH_LIST=8.6` and
-  `--out results/rtx3050-laptop`. The peak bandwidth then comes from the driver: the datasheet table has no entry
-  for this laptop part.
-
 ## What the laptop run showed (RTX 3050 Laptop GPU, 30 Nov 2026, `results/rtx3050-laptop/`)
 
 - Build: `load_inline` built on Windows with MSVC 14.44 and nvcc 13.0 for sm_86 in about a minute

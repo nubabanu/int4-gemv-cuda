@@ -9,6 +9,7 @@ import argparse
 import json
 import sys
 from pathlib import Path
+from typing import Any
 
 ROOT = Path(__file__).resolve().parents[1]
 REPO_URL = "https://github.com/zuhalsicim/int4-gemv-cuda.git"
@@ -46,11 +47,10 @@ STANDALONE_NOTE = """This version writes all source files itself, so it does not
 
 
 def _lines(text: str) -> list[str]:
-    parts = text.splitlines(keepends=True)
-    return parts
+    return text.splitlines(keepends=True)
 
 
-def code(cell_id: str, text: str) -> dict:
+def code(cell_id: str, text: str) -> dict[str, Any]:
     return {
         "cell_type": "code",
         "execution_count": None,
@@ -61,11 +61,11 @@ def code(cell_id: str, text: str) -> dict:
     }
 
 
-def markdown(cell_id: str, text: str) -> dict:
+def markdown(cell_id: str, text: str) -> dict[str, Any]:
     return {"cell_type": "markdown", "id": cell_id, "metadata": {}, "source": _lines(text)}
 
 
-def notebook(cells: list[dict]) -> dict:
+def notebook(cells: list[dict[str, Any]]) -> dict[str, Any]:
     return {
         "cells": cells,
         "metadata": {
@@ -90,7 +90,7 @@ except ImportError:
 """
 
 
-def clone_notebook() -> dict:
+def clone_notebook() -> dict[str, Any]:
     setup = f"!git clone --depth 1 {REPO_URL}\n%cd int4-gemv-cuda\n!pip -q install ninja\n"
     return notebook(
         [
@@ -103,7 +103,7 @@ def clone_notebook() -> dict:
     )
 
 
-def standalone_notebook() -> dict:
+def standalone_notebook() -> dict[str, Any]:
     setup = (
         'import os\n\nos.makedirs("int4-gemv-cuda/w4/csrc", exist_ok=True)\n%cd int4-gemv-cuda\n!pip -q install ninja\n'
     )
@@ -117,7 +117,7 @@ def standalone_notebook() -> dict:
     return notebook(cells)
 
 
-def render(nb: dict) -> str:
+def render(nb: dict[str, Any]) -> str:
     return json.dumps(nb, indent=1, ensure_ascii=False) + "\n"
 
 

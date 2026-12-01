@@ -17,6 +17,7 @@ import sys
 import sysconfig
 import tempfile
 from pathlib import Path
+from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
@@ -35,7 +36,7 @@ def module_def(functions: list[str]) -> str:
 
 def run(cmd: list[str]) -> str:
     print("$", " ".join(cmd[:3]), "...", cmd[-1] if not cmd[-1].startswith("-") else "", flush=True)
-    proc = subprocess.run(cmd, capture_output=True, text=True)
+    proc = subprocess.run(cmd, check=False, capture_output=True, text=True)
     output = proc.stdout + proc.stderr
     if proc.returncode != 0:
         print(output)
@@ -47,12 +48,15 @@ def demangle(names: list[str]) -> dict[str, str]:
     tool = shutil.which("c++filt")
     if not tool or not names:
         return {n: n for n in names}
-    out = subprocess.run([tool], input="\n".join(names), capture_output=True, text=True).stdout.splitlines()
+    out = subprocess.run(
+        [tool], check=False, input="\n".join(names), capture_output=True, text=True
+    ).stdout.splitlines()
     return dict(zip(names, out, strict=False))
 
 
-def parse_ptxas(text: str) -> list[dict]:
-    rows, current = [], None
+def parse_ptxas(text: str) -> list[dict[str, Any]]:
+    rows: list[dict[str, Any]] = []
+    current: dict[str, Any] | None = None
     for line in text.splitlines():
         m = re.search(r"Compiling entry function '(\S+)' for '(sm_\d+a?)'", line)
         if m:

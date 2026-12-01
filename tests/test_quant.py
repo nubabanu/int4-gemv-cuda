@@ -4,13 +4,13 @@ import pytest
 from w4 import quant
 
 
-def random_w(n, k, seed=0, std=0.02):
+def random_w(n: int, k: int, seed: int = 0, std: float = 0.02) -> np.ndarray:
     rng = np.random.default_rng(seed)
     return (rng.standard_normal((n, k), dtype=np.float32) * std).astype(np.float16)
 
 
 @pytest.mark.parametrize("shape", [(1, 8), (3, 64), (16, 256), (7, 1024)])
-def test_pack_unpack_round_trip(shape):
+def test_pack_unpack_round_trip(shape: tuple[int, int]) -> None:
     rng = np.random.default_rng(1)
     q = rng.integers(0, 16, size=shape, dtype=np.uint8)
     packed = quant.pack(q)
@@ -19,7 +19,7 @@ def test_pack_unpack_round_trip(shape):
     np.testing.assert_array_equal(quant.unpack(packed), q)
 
 
-def test_nibble_order():
+def test_nibble_order() -> None:
     # column 8 * j + i sits in bits 4 * i .. 4 * i + 3 of word j
     q = np.array([[1, 2, 3, 4, 5, 6, 7, 8, 15, 0, 0, 0, 0, 0, 0, 9]], dtype=np.uint8)
     words = quant.pack(q).view(np.uint32)
@@ -27,7 +27,7 @@ def test_nibble_order():
     assert words[0, 1] == 0x9000000F
 
 
-def test_pack_rejects_bad_input():
+def test_pack_rejects_bad_input() -> None:
     with pytest.raises(ValueError):
         quant.pack(np.full((1, 8), 16, dtype=np.uint8))
     with pytest.raises(ValueError):
@@ -36,7 +36,7 @@ def test_pack_rejects_bad_input():
         quant.pack(np.zeros((1, 8), dtype=np.int32))
 
 
-def test_group_scales_are_absmax_over_7_per_group():
+def test_group_scales_are_absmax_over_7_per_group() -> None:
     w = random_w(4, 512, seed=2)
     q, scales = quant.quantize(w, 128)
     assert scales.dtype == np.float16
@@ -46,7 +46,7 @@ def test_group_scales_are_absmax_over_7_per_group():
     assert q.min() >= 0 and q.max() <= 15
 
 
-def test_an_outlier_changes_only_its_own_group():
+def test_an_outlier_changes_only_its_own_group() -> None:
     w = random_w(2, 384, seed=3)
     _, before = quant.quantize(w, 128)
     w2 = w.copy()
@@ -58,7 +58,7 @@ def test_an_outlier_changes_only_its_own_group():
     assert after[1, 1] == (np.float32(1.0) / np.float32(7)).astype(np.float16)
 
 
-def test_dequantize_error_is_at_most_half_a_step():
+def test_dequantize_error_is_at_most_half_a_step() -> None:
     w = random_w(8, 1024, seed=4)
     q, scales = quant.quantize(w, 128)
     wdq = quant.dequantize(q, scales, 128)
@@ -68,14 +68,14 @@ def test_dequantize_error_is_at_most_half_a_step():
     assert np.all(err <= 0.5 * step + 7.5 * step * 2.0**-11 + 1e-12)
 
 
-def test_dequantize_is_exact_in_float32():
+def test_dequantize_is_exact_in_float32() -> None:
     w = random_w(8, 256, seed=5)
     q, scales = quant.quantize(w, 128)
     exact = (q.astype(np.float64) - 8) * np.repeat(scales.astype(np.float64), 128, axis=1)
     np.testing.assert_array_equal(quant.dequantize(q, scales, 128).astype(np.float64), exact)
 
 
-def test_zero_group_gives_zero_weights():
+def test_zero_group_gives_zero_weights() -> None:
     w = random_w(2, 256, seed=6)
     w[0, :128] = 0
     q, scales = quant.quantize(w, 128)
@@ -84,7 +84,7 @@ def test_zero_group_gives_zero_weights():
     assert np.all(quant.dequantize(q, scales, 128)[0, :128] == 0)
 
 
-def test_round_trip_of_representable_weights_is_exact():
+def test_round_trip_of_representable_weights_is_exact() -> None:
     rng = np.random.default_rng(7)
     s = np.float16(2.0**-7)
     qs = rng.integers(-7, 8, size=(4, 256))
@@ -95,7 +95,7 @@ def test_round_trip_of_representable_weights_is_exact():
     np.testing.assert_array_equal(q.astype(int) - 8, qs)
 
 
-def test_gaussian_quantization_error_is_in_the_expected_range():
+def test_gaussian_quantization_error_is_in_the_expected_range() -> None:
     # absmax of 128 normal values is about 2.9 sigma, so a step is about 0.41 sigma and the
     # rounding error about 0.12 sigma.
     w = random_w(64, 4096, seed=8)
@@ -106,7 +106,7 @@ def test_gaussian_quantization_error_is_in_the_expected_range():
     assert 0.10 < rel < 0.13
 
 
-def test_check_shape():
+def test_check_shape() -> None:
     with pytest.raises(ValueError):
         quant.check_shape(256, 48)
     with pytest.raises(ValueError):
@@ -114,7 +114,7 @@ def test_check_shape():
     quant.check_shape(11008, 128)
 
 
-def test_reference_gemv_equals_explicit_loops():
+def test_reference_gemv_equals_explicit_loops() -> None:
     rng = np.random.default_rng(9)
     n, k, m = 5, 256, 3
     w = random_w(n, k, seed=10)
@@ -132,7 +132,7 @@ def test_reference_gemv_equals_explicit_loops():
 
 
 @pytest.mark.parametrize(("n", "k", "m", "g"), [(6, 256, 1, 128), (4, 512, 5, 64), (3, 8192, 2, 128)])
-def test_kernel_order_matches_reference(n, k, m, g):
+def test_kernel_order_matches_reference(n: int, k: int, m: int, g: int) -> None:
     # 8192 = 2 x 128 threads x 32 weights, so every thread handles two chunks
     rng = np.random.default_rng(11)
     w = random_w(n, k, seed=12)
@@ -148,7 +148,7 @@ def test_kernel_order_matches_reference(n, k, m, g):
     assert e16["rel_fro_err"] < 1e-3
 
 
-def test_kernel_order_covers_every_column_once():
+def test_kernel_order_covers_every_column_once() -> None:
     # a one-hot x picks one column of W; the result must be exactly that column
     n, k = 4, 1024
     w = random_w(n, k, seed=13)
@@ -162,7 +162,7 @@ def test_kernel_order_covers_every_column_once():
         np.testing.assert_array_equal(y[0], wdq[:, col])
 
 
-def test_naive_fp16_dequant_is_within_half_an_ulp():
+def test_naive_fp16_dequant_is_within_half_an_ulp() -> None:
     w = random_w(8, 512, seed=14)
     q, scales = quant.quantize(w, 128)
     exact = quant.dequantize(q, scales, 128)
@@ -172,7 +172,7 @@ def test_naive_fp16_dequant_is_within_half_an_ulp():
     assert np.all(np.abs(w16.astype(np.float32) - exact) <= 0.5 * ulp + 1e-12)
 
 
-def test_error_stats():
+def test_error_stats() -> None:
     ref = np.array([[3.0, -4.0]])
     y = np.array([[3.0, -3.0]])
     e = quant.error_stats(y, ref)

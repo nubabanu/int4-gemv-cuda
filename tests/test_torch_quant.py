@@ -1,19 +1,21 @@
+from typing import Any
+
 import numpy as np
 import pytest
 
-torch = pytest.importorskip("torch")
+torch: Any = pytest.importorskip("torch")
 
 from w4 import quant  # noqa: E402
 from w4 import torch_quant as tq  # noqa: E402
 
 
-def random_w16(n, k, seed=0):
+def random_w16(n: int, k: int, seed: int = 0) -> Any:
     g = torch.Generator().manual_seed(seed)
     return (torch.randn(n, k, generator=g) * 0.02).half()
 
 
 @pytest.mark.parametrize(("n", "k", "g"), [(16, 256, 128), (33, 512, 64), (8, 11008, 128)])
-def test_torch_quantize_equals_numpy_bit_for_bit(n, k, g):
+def test_torch_quantize_equals_numpy_bit_for_bit(n: int, k: int, g: int) -> None:
     w = random_w16(n, k, seed=n + k)
     q_t, s_t = tq.quantize(w, g)
     q_n, s_n = quant.quantize(w.numpy(), g)
@@ -21,7 +23,7 @@ def test_torch_quantize_equals_numpy_bit_for_bit(n, k, g):
     np.testing.assert_array_equal(s_t.numpy().view(np.uint16), s_n.view(np.uint16))
 
 
-def test_torch_pack_equals_numpy():
+def test_torch_pack_equals_numpy() -> None:
     q = torch.randint(0, 16, (12, 512), dtype=torch.uint8)
     p_t = tq.pack(q)
     assert p_t.dtype == torch.int32
@@ -29,7 +31,7 @@ def test_torch_pack_equals_numpy():
     np.testing.assert_array_equal(tq.unpack(p_t).numpy(), q.numpy())
 
 
-def test_pack_handles_the_sign_bit():
+def test_pack_handles_the_sign_bit() -> None:
     q = torch.full((1, 8), 15, dtype=torch.uint8)
     assert tq.pack(q).item() == -1  # 0xFFFFFFFF
     q = torch.zeros((1, 8), dtype=torch.uint8)
@@ -37,13 +39,13 @@ def test_pack_handles_the_sign_bit():
     assert tq.pack(q).item() == -(2**31)  # 0x80000000
 
 
-def test_torch_dequantize_equals_numpy():
+def test_torch_dequantize_equals_numpy() -> None:
     w = random_w16(8, 512, seed=3)
     q, s = tq.quantize(w, 128)
     np.testing.assert_array_equal(tq.dequantize(q, s, 128).numpy(), quant.dequantize(q.numpy(), s.numpy(), 128))
 
 
-def test_tinygemm_layout_on_the_cpu_kernel():
+def test_tinygemm_layout_on_the_cpu_kernel() -> None:
     # torch's CPU twin of the int4 kernel uses the same scale and zero layout as the CUDA one
     n, k, g, m = 64, 512, 128, 3
     w = random_w16(n, k, seed=4)
@@ -61,7 +63,7 @@ def test_tinygemm_layout_on_the_cpu_kernel():
     assert rel < 5e-3
 
 
-def test_cuda_packer_byte_order():
+def test_cuda_packer_byte_order() -> None:
     # the CUDA packer takes two values per byte, the even column in the high nibble (as torchao does)
     q = torch.tensor([[1, 2, 3, 4, 5, 6, 7, 8]], dtype=torch.uint8)
     s = torch.ones(1, 1, dtype=torch.float16)

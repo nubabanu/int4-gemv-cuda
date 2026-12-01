@@ -1,9 +1,11 @@
 """Datasheet numbers for GPUs I may run on. The peak bandwidth in the results comes from the device
 attributes; this table is a cross-check, and the only source for the tensor-core peak."""
 
+from typing import Any
+
 # Matched against torch.cuda.get_device_name(), most specific entry first.
 # bandwidth in GB/s; fp16 tensor-core peak with fp32 accumulation, dense, in TFLOPS.
-DATASHEET = [
+DATASHEET: list[tuple[str, dict[str, float]]] = [
     ("H100 NVL", {"bandwidth_gbs": 3900.0, "fp16_tensor_tflops": 835.0}),
     ("H100 PCIe", {"bandwidth_gbs": 2000.0, "fp16_tensor_tflops": 756.0}),
     ("H100", {"bandwidth_gbs": 3350.0, "fp16_tensor_tflops": 989.0}),
@@ -18,7 +20,7 @@ DATASHEET = [
 ]
 
 
-def datasheet(name: str) -> dict | None:
+def datasheet(name: str) -> dict[str, Any] | None:
     for key, values in DATASHEET:
         if key in name:
             return {"match": key, **values}

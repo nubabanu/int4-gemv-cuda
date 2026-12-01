@@ -2,8 +2,12 @@
 
 import hashlib
 from pathlib import Path
+from typing import TYPE_CHECKING, Any
 
 from w4 import torch_quant as tq
+
+if TYPE_CHECKING:
+    import torch
 
 CSRC = Path(__file__).parent / "csrc"
 FUNCTIONS = ["w4_gemv", "w4_dequant", "read_bandwidth", "device_info", "kernel_info"]
@@ -38,13 +42,14 @@ def source_hash() -> str:
 class CudaOps:
     kind = "cuda"
 
-    def __init__(self, verbose: bool = False):
-        import torch
-        from torch.utils.cpp_extension import load_inline
+    def __init__(self, verbose: bool = False) -> None:
+        import torch  # noqa: PLC0415
+        from torch.utils.cpp_extension import load_inline  # noqa: PLC0415
 
         cpp, cuda, functions = extension_sources()
         self.torch = torch
-        self.ext = load_inline(
+        loader: Any = load_inline
+        self.ext: Any = loader(
             name=f"w4ext_{source_hash()}",
             cpp_sources=cpp,
             cuda_sources=cuda,
@@ -53,18 +58,22 @@ class CudaOps:
             verbose=verbose,
         )
 
-    def gemv(self, x, packed, scales, group_size, out):
+    def gemv(
+        self, x: "torch.Tensor", packed: "torch.Tensor", scales: "torch.Tensor", group_size: int, out: "torch.Tensor"
+    ) -> "torch.Tensor":
         self.ext.w4_gemv(x, packed, scales, out, group_size)
         return out
 
-    def dequant(self, packed, scales, group_size, out):
+    def dequant(
+        self, packed: "torch.Tensor", scales: "torch.Tensor", group_size: int, out: "torch.Tensor"
+    ) -> "torch.Tensor":
         self.ext.w4_dequant(packed, scales, out, group_size)
         return out
 
-    def device_info(self, device: int = 0) -> dict:
+    def device_info(self, device: int = 0) -> dict[str, Any]:
         return dict(zip(DEVICE_FIELDS, self.ext.device_info(device), strict=True))
 
-    def kernel_info(self) -> list[dict]:
+    def kernel_info(self) -> list[dict[str, Any]]:
         v = self.ext.kernel_info()
         return [
             {"kernel": name, "registers": v[3 * i], "local_bytes": v[3 * i + 1], "shared_bytes": v[3 * i + 2]}
@@ -79,15 +88,15 @@ class CudaOps:
         for _ in range(3):
             self.ext.read_bandwidth(buf, sink, blocks, threads)
         torch.cuda.synchronize()
-        start = torch.cuda.Event(enable_timing=True)
-        end = torch.cuda.Event(enable_timing=True)
-        times = []
+        start: Any = torch.cuda.Event(enable_timing=True)
+        end: Any = torch.cuda.Event(enable_timing=True)
+        times: list[float] = []
         for _ in range(reps):
             start.record()
             self.ext.read_bandwidth(buf, sink, blocks, threads)
             end.record()
             end.synchronize()
-            times.append(start.elapsed_time(end) / 1e3)
+            times.append(float(start.elapsed_time(end)) / 1e3)
         del buf
         torch.cuda.empty_cache()
         return times
@@ -98,22 +107,29 @@ class CpuOps:
 
     kind = "cpu"
 
-    def __init__(self):
-        import torch
+    def __init__(self) -> None:
+        import torch  # noqa: PLC0415
 
         self.torch = torch
 
-    def gemv(self, x, packed, scales, group_size, out):
+    def gemv(
+        self, x: "torch.Tensor", packed: "torch.Tensor", scales: "torch.Tensor", group_size: int, out: "torch.Tensor"
+    ) -> "torch.Tensor":
         w = tq.dequantize(tq.unpack(packed), scales, group_size)
         out.copy_((x.float() @ w.t()).half())
         return out
 
-    def dequant(self, packed, scales, group_size, out):
+    def dequant(
+        self, packed: "torch.Tensor", scales: "torch.Tensor", group_size: int, out: "torch.Tensor"
+    ) -> "torch.Tensor":
         out.copy_(tq.dequantize(tq.unpack(packed), scales, group_size).half())
         return out
 
-    def device_info(self, device: int = 0) -> None:
+    def device_info(self, _device: int = 0) -> dict[str, Any] | None:
         return None
 
-    def kernel_info(self) -> list[dict]:
+    def kernel_info(self) -> list[dict[str, Any]]:
+        return []
+
+    def read_times(self, _nbytes: int, _blocks: int, _threads: int = 256, _reps: int = 30) -> list[float]:
         return []

@@ -10,6 +10,7 @@ import argparse
 import json
 import sys
 from pathlib import Path
+from typing import Any
 
 from w4 import roofline
 from w4.schema import assert_valid
@@ -27,23 +28,23 @@ def _shape(n: int, k: int) -> str:
     return f"{n} x {k}"
 
 
-def _perf(results: dict, kernel: str) -> dict:
+def _perf(results: dict[str, Any], kernel: str) -> dict[tuple[int, int, int], dict[str, Any]]:
     return {(r["n"], r["k"], r["m"]): r for r in results["performance"] if r["kernel"] == kernel}
 
 
-def _shapes(results: dict) -> list[tuple[int, int]]:
-    seen = []
+def _shapes(results: dict[str, Any]) -> list[tuple[int, int]]:
+    seen: list[tuple[int, int]] = []
     for r in results["performance"]:
         if (r["n"], r["k"]) not in seen:
             seen.append((r["n"], r["k"]))
     return seen
 
 
-def _batches(results: dict) -> list[int]:
+def _batches(results: dict[str, Any]) -> list[int]:
     return sorted({r["m"] for r in results["performance"]})
 
 
-def gpu_line(results: dict) -> str:
+def gpu_line(results: dict[str, Any]) -> str:
     g = results["gpu"]
     parts = [
         f"GPU: {g['name']}",
@@ -59,7 +60,7 @@ def gpu_line(results: dict) -> str:
     return ", ".join(parts) + "."
 
 
-def batch1_table(results: dict) -> str:
+def batch1_table(results: dict[str, Any]) -> str:
     rows = [
         "| Layer (N x K) | Kernel | Time, median (p10 to p90) | Achieved bandwidth | Share of peak "
         "| Speedup over fp16 |",
@@ -79,7 +80,7 @@ def batch1_table(results: dict) -> str:
     return "\n".join(rows)
 
 
-def sweep_table(results: dict, kernel: str = "w4_fused") -> str:
+def sweep_table(results: dict[str, Any], kernel: str = "w4_fused") -> str:
     shapes = _shapes(results)
     perf = _perf(results, kernel)
     head = "| Batch | " + " | ".join(_shape(n, k) for n, k in shapes) + " |"
@@ -97,7 +98,7 @@ def sweep_table(results: dict, kernel: str = "w4_fused") -> str:
     return "\n".join(rows)
 
 
-def crossover_table(results: dict) -> str:
+def crossover_table(results: dict[str, Any]) -> str:
     g = results["gpu"]
     gs = results["config"]["group_size"]
     perf = _perf(results, "w4_fused")
@@ -120,12 +121,12 @@ def crossover_table(results: dict) -> str:
     return "\n".join(rows)
 
 
-def correctness_table(results: dict) -> str:
+def correctness_table(results: dict[str, Any]) -> str:
     rows = [
         "| Kernel | Reference | Cases | Passed | Worst relative error | Worst max error / max output |",
         "|---|---|---|---|---|---|",
     ]
-    by_kernel: dict[str, list[dict]] = {}
+    by_kernel: dict[str, list[dict[str, Any]]] = {}
     for r in results["correctness"]:
         by_kernel.setdefault(r["kernel"], []).append(r)
     for kernel in KERNEL_ORDER:
@@ -140,7 +141,7 @@ def correctness_table(results: dict) -> str:
     return "\n".join(rows)
 
 
-def quantization_table(results: dict) -> str:
+def quantization_table(results: dict[str, Any]) -> str:
     rows = [
         "| Layer (N x K) | Weight error, relative | Output error, relative | Same q and scales as NumPy |",
         "|---|---|---|---|",
@@ -153,11 +154,11 @@ def quantization_table(results: dict) -> str:
     return "\n".join(rows)
 
 
-def skipped_lines(results: dict) -> str:
+def skipped_lines(results: dict[str, Any]) -> str:
     return "\n".join(f"- {s['kernel']} was skipped: {s['reason']}" for s in results["skipped"])
 
 
-def render(results: dict, source: str = "") -> str:
+def render(results: dict[str, Any], source: str = "") -> str:
     parts = []
     if results["dry_run"]:
         parts.append("**DRY RUN ON A CPU. These numbers say nothing about any GPU.**")

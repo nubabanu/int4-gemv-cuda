@@ -1,5 +1,7 @@
 """The layout of results.json, and a check that a file follows it."""
 
+from typing import Any
+
 SCHEMA_VERSION = 1
 
 NUM = (int, float)
@@ -94,7 +96,7 @@ PERFORMANCE = {
 SKIPPED = {"kernel": str, "reason": str}
 
 
-def _check(obj, spec: dict, where: str, errors: list[str]) -> None:
+def _check(obj: Any, spec: dict[str, Any], where: str, errors: list[str]) -> None:
     if not isinstance(obj, dict):
         errors.append(f"{where}: expected an object")
         return
@@ -107,7 +109,7 @@ def _check(obj, spec: dict, where: str, errors: list[str]) -> None:
             errors.append(f"{where}.{key}: {type(obj[key]).__name__} is not {types}")
 
 
-def validate(results: dict) -> list[str]:
+def validate(results: dict[str, Any]) -> list[str]:
     """All problems found; an empty list means the file is valid."""
     errors: list[str] = []
     _check(results, TOP, "results", errors)
@@ -129,7 +131,7 @@ def validate(results: dict) -> list[str]:
     return errors
 
 
-def assert_valid(results: dict) -> None:
+def assert_valid(results: dict[str, Any]) -> None:
     errors = validate(results)
     if errors:
         raise ValueError("results do not follow the schema:\n" + "\n".join(errors[:20]))

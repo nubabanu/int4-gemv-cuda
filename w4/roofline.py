@@ -71,7 +71,9 @@ def fp32_peak_tflops(sm_count: int, lanes_per_sm: int, clock_khz: int) -> float:
 def fused_fp32_instructions(m: int, n: int, k: int) -> float:
     """FP32 instructions the fused kernel issues: per weight one FADD to unpack it (shared by
     all batch rows), per weight and batch row one FFMA, per 8 weights and batch row one FFMA
-    that applies the scale. Integer instructions run on their own pipe and are not counted."""
+    that applies the scale. Bitwise nibble-unpacking instructions are excluded here; on sm_80+
+    architectures half of the 128 FP32 lanes share the unified INT32/FP32 datapath with those
+    integer ops, so this pure-FP32 count is a lower bound on compute time."""
     return n * k * (1 + m * (1 + 1 / 8))
 
 

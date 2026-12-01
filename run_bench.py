@@ -14,7 +14,9 @@ import platform
 import subprocess
 import sys
 import time
+from collections.abc import Callable
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 import torch
@@ -81,7 +83,7 @@ def parse_ints(text: str) -> list[int]:
 
 def _run(cmd: list[str]) -> str | None:
     try:
-        out = subprocess.run(cmd, capture_output=True, text=True, timeout=20, cwd=ROOT)
+        out = subprocess.run(cmd, check=False, capture_output=True, text=True, timeout=20, cwd=ROOT)
     except (OSError, subprocess.SubprocessError):
         return None
     if out.returncode != 0:
@@ -89,7 +91,7 @@ def _run(cmd: list[str]) -> str | None:
     return out.stdout.strip() or None
 
 
-def software_info() -> dict:
+def software_info() -> dict[str, Any]:
     driver = _run(["nvidia-smi", "--query-gpu=driver_version", "--format=csv,noheader"])
     return {
         "python": platform.python_version(),
@@ -102,7 +104,7 @@ def software_info() -> dict:
     }
 
 
-def gpu_info(ops, dry_run: bool) -> dict:
+def gpu_info(ops: CpuOps | CudaOps, dry_run: bool) -> dict[str, Any]:
     if dry_run:
         return {
             "name": "cpu (dry run)",
@@ -121,12 +123,13 @@ def gpu_info(ops, dry_run: bool) -> dict:
         }
     name = torch.cuda.get_device_name(0)
     info = ops.device_info(0)
+    assert info is not None
     sheet = datasheet(name)
     if info["memory_clock_khz"] and info["bus_width_bits"]:
         peak = roofline.peak_bandwidth_gbs(info["memory_clock_khz"], info["bus_width_bits"])
         source = "device attributes: 2 x memory clock x bus width"
     elif sheet:
-        peak = sheet["bandwidth_gbs"]
+        peak = float(sheet["bandwidth_gbs"])
         source = f"datasheet value for {sheet['match']} in w4/gpus.py"
     else:
         raise SystemExit(f"cannot tell the peak bandwidth of {name}; add it to w4/gpus.py")
@@ -154,7 +157,7 @@ def gpu_info(ops, dry_run: bool) -> dict:
     }
 
 
-def read_bandwidth(ops, gpu: dict) -> dict:
+def read_bandwidth(ops: CpuOps | CudaOps, gpu: dict[str, Any]) -> dict[str, Any]:
     total = gpu["total_memory_bytes"]
     nbytes = min(1 << 30, total // 8)
     nbytes -= nbytes % 16
@@ -173,20 +176,20 @@ def read_bandwidth(ops, gpu: dict) -> dict:
     }
 
 
-def errors(y: torch.Tensor, ref: torch.Tensor) -> dict:
+def errors(y: torch.Tensor, ref: torch.Tensor) -> dict[str, float]:
     d = y.double() - ref
-    max_ref = ref.abs().max().item()
-    norm_ref = torch.linalg.vector_norm(ref).item()
-    max_abs = d.abs().max().item()
+    max_ref = float(ref.abs().max().item())
+    norm_ref = float(torch.linalg.vector_norm(ref).item())
+    max_abs = float(d.abs().max().item())
     return {
         "max_abs_err": max_abs,
         "max_abs_ref": max_ref,
         "max_abs_err_normalized": max_abs / max_ref,
-        "rel_fro_err": torch.linalg.vector_norm(d).item() / norm_ref,
+        "rel_fro_err": float(torch.linalg.vector_norm(d).item()) / norm_ref,
     }
 
 
-def correctness_record(kernel: str, n: int, k: int, m: int, y: torch.Tensor, ref: torch.Tensor) -> dict:
+def correctness_record(kernel: str, n: int, k: int, m: int, y: torch.Tensor, ref: torch.Tensor) -> dict[str, Any]:
     e = errors(y, ref)
     tol_fro, tol_max = TOLERANCES[kernel]
     return {
@@ -202,12 +205,22 @@ def correctness_record(kernel: str, n: int, k: int, m: int, y: torch.Tensor, ref
     }
 
 
-def perf_record(kernel: str, fmt: str, n: int, k: int, m: int, gs: int, timing: dict, gpu: dict, read_gbs):
+def perf_record(
+    kernel: str,
+    fmt: str,
+    n: int,
+    k: int,
+    m: int,
+    gs: int,
+    timing: dict[str, Any],
+    gpu: dict[str, Any],
+    read_gbs: float | None,
+) -> dict[str, Any]:
     t = timing["time_us_median"] / 1e6
     nbytes = roofline.min_bytes(fmt, n, k, m, gs)
     fl = roofline.flops(m, n, k)
     g = roofline.gbs(nbytes, t)
-    rec = {"kernel": kernel, "weight_format": fmt, "n": n, "k": k, "m": m, "group_size": gs}
+    rec: dict[str, Any] = {"kernel": kernel, "weight_format": fmt, "n": n, "k": k, "m": m, "group_size": gs}
     rec.update({key: timing[key] for key in TIMING_KEYS if key in timing})
     rec.update(
         {
@@ -229,16 +242,20 @@ class TinyGemm:
     """torch's own int4 kernel (aten._weight_int4pack_mm). On the GPU it needs compute capability 8.0+.
     In the dry run its CPU twin is used, which checks the scale and zero layout."""
 
-    def __init__(self, on_cuda: bool):
-        aten = torch.ops.aten
+    def __init__(self, on_cuda: bool) -> None:
+        aten: Any = torch.ops.aten
+        self.convert: Callable[[torch.Tensor, torch.Tensor], torch.Tensor]
+        self.mm: Callable[..., torch.Tensor]
         if on_cuda:
-            self.convert = lambda q32, q8: aten._convert_weight_to_int4pack(q8, 8)
+            self.convert = lambda _q32, q8: aten._convert_weight_to_int4pack(q8, 8)
             self.mm = aten._weight_int4pack_mm
         else:
-            self.convert = lambda q32, q8: aten._convert_weight_to_int4pack_for_cpu(q32, 8)
+            self.convert = lambda q32, _q8: aten._convert_weight_to_int4pack_for_cpu(q32, 8)
             self.mm = aten._weight_int4pack_mm_for_cpu
 
-    def prepare(self, q: torch.Tensor, scales: torch.Tensor, gs: int):
+    def prepare(
+        self, q: torch.Tensor, scales: torch.Tensor, gs: int
+    ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
         q32, q8, sz = tq.tinygemm_inputs(q, scales)
         packed = self.convert(q32, q8)
         n, k = q.shape
@@ -247,28 +264,41 @@ class TinyGemm:
         return packed, sz, wdq.double()
 
 
-def launchers(ops, tg, gs, x, xb, outs, wbuf, packed_c, scales_c, w16_c, tg_c) -> list:
+def launchers(
+    ops: CpuOps | CudaOps,
+    tg: TinyGemm | None,
+    gs: int,
+    x: torch.Tensor,
+    xb: torch.Tensor | None,
+    outs: tuple[torch.Tensor, torch.Tensor, torch.Tensor],
+    wbuf: torch.Tensor,
+    packed_c: list[torch.Tensor],
+    scales_c: list[torch.Tensor],
+    w16_c: list[torch.Tensor],
+    tg_c: tuple[list[torch.Tensor], list[torch.Tensor]] | None,
+) -> list[tuple[str, str, int, Callable[[int], None]]]:
     """(kernel, weight format, copies, fn) where fn(i) launches once on weight copy i."""
     y, y2, y3 = outs
 
-    def fused(i):
+    def fused(i: int) -> None:
         ops.gemv(x, packed_c[i], scales_c[i], gs, y)
 
-    def naive(i):
+    def naive(i: int) -> None:
         ops.dequant(packed_c[i], scales_c[i], gs, wbuf)
         torch.mm(x, wbuf.t(), out=y2)
 
-    def fp16(i):
+    def fp16(i: int) -> None:
         torch.mm(x, w16_c[i].t(), out=y3)
 
-    todo = [
+    todo: list[tuple[str, str, int, Callable[[int], None]]] = [
         ("w4_fused", "int4", len(packed_c), fused),
         ("w4_naive", "int4", len(packed_c), naive),
         ("fp16_cublas", "fp16", len(w16_c), fp16),
     ]
-    if tg_c is not None:
+    if tg_c is not None and tg is not None and xb is not None:
 
-        def tinygemm(i):
+        def tinygemm(i: int) -> None:
+            assert tg is not None and xb is not None and tg_c is not None
             tg.mm(xb, tg_c[0][i], gs, tg_c[1][i])
 
         todo.append(("w4_torch_tinygemm", "int4", len(tg_c[0]), tinygemm))
@@ -279,7 +309,19 @@ def clones(t: torch.Tensor, copies: int) -> list[torch.Tensor]:
     return [t] + [t.clone() for _ in range(copies - 1)]
 
 
-def run_shape(args, ops, timer, gpu, read_gbs, n, k, first, timed_batches, results, tg):
+def run_shape(
+    args: argparse.Namespace,
+    ops: CpuOps | CudaOps,
+    timer: CpuTimer | CudaTimer,
+    gpu: dict[str, Any],
+    read_gbs: float | None,
+    n: int,
+    k: int,
+    first: bool,
+    timed_batches: list[int],
+    results: dict[str, Any],
+    tg: TinyGemm | None,
+) -> None:
     gs = args.group_size
     dev = "cuda" if ops.kind == "cuda" else "cpu"
     gen = torch.Generator(device=dev).manual_seed(args.seed * 1_000_003 + n * 31 + k)
@@ -353,7 +395,7 @@ def run_shape(args, ops, timer, gpu, read_gbs, n, k, first, timed_batches, resul
             torch.mm(x, w16.t(), out=y3)
             results["correctness"].append(correctness_record("fp16_cublas", n, k, m, y3, x64 @ w64.t()))
         xb = None
-        if tg_state is not None:
+        if tg_state is not None and tg is not None:
             xb = x.to(torch.bfloat16)
             try:
                 y4 = tg.mm(xb, tg_state[0], gs, tg_state[1])
@@ -382,7 +424,7 @@ def run_shape(args, ops, timer, gpu, read_gbs, n, k, first, timed_batches, resul
         torch.cuda.empty_cache()
 
 
-def fill_speedups(results: dict) -> None:
+def fill_speedups(results: dict[str, Any]) -> None:
     base = {
         (r["n"], r["k"], r["m"]): r["time_us_median"] for r in results["performance"] if r["kernel"] == "fp16_cublas"
     }
@@ -422,6 +464,8 @@ def main(argv: list[str] | None = None) -> int:
         quant.check_shape(k, args.group_size)
 
     started = time.time()
+    ops: CpuOps | CudaOps
+    timer: CpuTimer | CudaTimer
     if args.dry_run:
         ops, timer = CpuOps(), CpuTimer(reps=args.reps)
     else:
@@ -436,7 +480,7 @@ def main(argv: list[str] | None = None) -> int:
     if rb:
         print(f"plain read kernel: {rb['gbs_median']:.0f} GB/s, {rb['pct_peak_bandwidth']:.1f}% of peak", flush=True)
 
-    results = {
+    results: dict[str, Any] = {
         "schema_version": SCHEMA_VERSION,
         "created_utc": dt.datetime.now(dt.UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "dry_run": bool(args.dry_run),

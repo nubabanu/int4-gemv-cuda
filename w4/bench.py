@@ -10,9 +10,11 @@ If graph capture fails, the L launches are queued directly between the events in
 import math
 import statistics
 import time
+from collections.abc import Callable
+from typing import Any
 
 
-def summarize(seconds: list[float]) -> dict:
+def summarize(seconds: list[float]) -> dict[str, Any]:
     s = sorted(seconds)
     n = len(s)
     if n == 0:
@@ -44,18 +46,21 @@ def launches_per_rep(t_est_s: float, copies: int, target_s: float, max_launches:
 
 
 class CudaTimer:
-    def __init__(self, torch, reps: int = 50, target_ms: float = 3.0, warmup: int = 5, max_launches: int = 2000):
+    def __init__(
+        self, torch: Any, reps: int = 50, target_ms: float = 3.0, warmup: int = 5, max_launches: int = 2000
+    ) -> None:
         self.torch = torch
         self.reps = reps
         self.target_s = target_ms / 1e3
         self.warmup = warmup
         self.max_launches = max_launches
+        self.last_graph_error: str | None = None
 
-    def _events(self):
+    def _events(self) -> tuple[Any, Any]:
         cuda = self.torch.cuda
         return cuda.Event(enable_timing=True), cuda.Event(enable_timing=True)
 
-    def _graph(self, fn, copies: int, launches: int):
+    def _graph(self, fn: Callable[[int], Any], copies: int, launches: int) -> Any:
         torch = self.torch
         try:
             side = torch.cuda.Stream()
@@ -76,7 +81,7 @@ class CudaTimer:
             self.last_graph_error = f"{type(exc).__name__}: {exc}"[:300]
             return None
 
-    def time(self, fn, copies: int) -> dict:
+    def time(self, fn: Callable[[int], Any], copies: int) -> dict[str, Any]:
         """fn(i) launches the operation once on weight copy i."""
         torch = self.torch
         for i in range(max(self.warmup, copies)):
@@ -99,10 +104,11 @@ class CudaTimer:
             run, mode = graph.replay, "cuda_graph"
         else:
 
-            def run():
+            def _eager_run() -> None:
                 for i in range(launches):
                     fn(i % copies)
 
+            run = _eager_run
             mode = "eager"
             run()
             torch.cuda.synchronize()
@@ -125,10 +131,10 @@ class CudaTimer:
 class CpuTimer:
     """perf_counter timing for the dry run. These numbers mean nothing about any GPU."""
 
-    def __init__(self, reps: int = 3):
+    def __init__(self, reps: int = 3) -> None:
         self.reps = reps
 
-    def time(self, fn, copies: int) -> dict:
+    def time(self, fn: Callable[[int], Any], copies: int) -> dict[str, Any]:
         fn(0)
         times = []
         for r in range(self.reps):

@@ -15,7 +15,7 @@ def constant(name: str) -> int:
     return int(match.group(1))
 
 
-def test_kernel_constants_match_the_reference():
+def test_kernel_constants_match_the_reference() -> None:
     assert constant("kChunk") == quant.CHUNK
     assert constant("kWarp") == quant.WARP
     assert constant("kFusedThreads") == quant.FUSED_THREADS
@@ -23,36 +23,36 @@ def test_kernel_constants_match_the_reference():
     assert constant("kMaxBatch") == max(ops.BATCH_TEMPLATES)
 
 
-def test_magic_constants():
+def test_magic_constants() -> None:
     # 0x4B000000 is 2^23 as a float; 8388616 = 2^23 + 8
     assert "0x4B000000u" in KERNELS
     assert "8388616.0f" in KERNELS
     assert 2**23 + quant.OFFSET == 8388616
 
 
-def test_every_batch_template_is_dispatched():
+def test_every_batch_template_is_dispatched() -> None:
     for m in ops.BATCH_TEMPLATES:
         assert f"w4_gemv_kernel<{m}><<<" in KERNELS
         assert f"w4::w4_gemv_kernel<{m}>" in BINDING_CU
 
 
-def test_every_bound_function_is_declared_and_defined():
+def test_every_bound_function_is_declared_and_defined() -> None:
     for name in ops.FUNCTIONS:
         assert re.search(rf"\b{name}\(", BINDING_CPP), name
         assert re.search(rf"^(void|std::vector<int64_t>) {name}\(", BINDING_CU, re.M), name
 
 
-def test_declarations_match_definitions():
+def test_declarations_match_definitions() -> None:
     for line in BINDING_CPP.splitlines():
         if line.endswith(");") and "(" in line:
             assert line[:-1] + " {" in BINDING_CU, line
 
 
-def test_kernel_info_lists_every_kernel():
+def test_kernel_info_lists_every_kernel() -> None:
     assert BINDING_CU.count("w4::kernel_attributes(") == len(ops.KERNEL_NAMES)
 
 
-def test_sources_join_into_one_unit():
+def test_sources_join_into_one_unit() -> None:
     _cpp, cuda, functions = ops.extension_sources()
     assert functions == ops.FUNCTIONS
     assert cuda.index("namespace w4 {") < cuda.index("void w4_gemv(")

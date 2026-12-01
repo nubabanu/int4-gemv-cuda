@@ -58,7 +58,8 @@ def pack(q: np.ndarray) -> np.ndarray:
         raise ValueError("K must be a multiple of 8")
     shifts = 4 * np.arange(8, dtype=np.uint32)
     words = q.reshape(n, k // 8, 8).astype(np.uint32) << shifts
-    return np.bitwise_or.reduce(words, axis=-1).astype(np.uint32).view(np.int32)
+    packed: np.ndarray = np.bitwise_or.reduce(words, axis=-1).astype(np.uint32).view(np.int32)
+    return packed
 
 
 def unpack(packed: np.ndarray) -> np.ndarray:
@@ -123,19 +124,20 @@ def kernel_order_gemv(
                 for i in range(1, 8):
                     d = _fma32(f[:, k0 + i][:, None], xf[:, k0 + i][None, :], d)
                 acc[t] = _fma32(np.broadcast_to(sc, d.shape), d, acc[t])
-    acc = acc.reshape(threads // WARP, WARP, n, m)
+    warps = acc.reshape(threads // WARP, WARP, n, m)
     lanes = np.arange(WARP)
     offset = WARP // 2
     while offset:
-        acc = acc + acc[:, lanes ^ offset]
+        warps = warps + warps[:, lanes ^ offset]
         offset //= 2
-    total = acc[0, 0]
+    total = warps[0, 0]
     for w in range(1, threads // WARP):
-        total = total + acc[w, 0]
-    return total.T.copy()
+        total = total + warps[w, 0]
+    out: np.ndarray = total.T.copy()
+    return out
 
 
-def error_stats(y: np.ndarray, ref: np.ndarray) -> dict:
+def error_stats(y: np.ndarray, ref: np.ndarray) -> dict[str, float]:
     """max |y - ref|, the same divided by max |ref|, and ||y - ref|| / ||ref|| (Frobenius)."""
     y = np.asarray(y, dtype=np.float64)
     ref = np.asarray(ref, dtype=np.float64)

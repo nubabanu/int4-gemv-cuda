@@ -1,5 +1,8 @@
 -r requirements.txt
 pytest==9.2.0
 ruff==0.17.6
+mypy==2.4.1
+vulture==2.16
+import-linter==2.17
 # CPU torch, installed separately in CI:
 # pip install torch --index-url https://download.pytorch.org/whl/cpu
