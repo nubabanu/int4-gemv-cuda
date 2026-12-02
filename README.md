@@ -17,13 +17,21 @@ Every result is checked against a float64 reference.
 
 ## Results
 
-The tables below are written by `python -m w4.report` from the result files. The first GPU run
-was on a laptop, on 30 Nov 2026: an NVIDIA GeForce RTX 3050 Laptop GPU (sm_86, 16 SMs, 4 GB, 1.5 MB
-L2, 176 GB/s peak from the driver's memory clock and bus width), driver 621.40, torch 2.12.0+cu130
-with CUDA 13.0, Windows 11, with the default settings of `run_bench.py` (all four shapes, batches 1
-to 32, 50 repetitions of about 3 ms each). Every kernel passed every correctness case. The T4 and
-H100 runs are still to do. `TODO-first-gpu-run.md` lists what each run has to confirm and what the
-laptop run showed.
+The tables below are written by `python -m w4.report` from the result files. Two GPU runs have been
+measured so far with the default settings of `run_bench.py` (all four shapes, batches 1 to 32,
+50 repetitions of about 3 ms each):
+
+1. **Colab Tesla T4** (2 Dec 2026): Turing `sm_75`, 40 SMs, 16 GB GDDR6, 4 MB L2, 320 GB/s peak from
+   the driver's memory clock and bus width, driver 580.82.07, torch 2.14.1+cu130 with CUDA 13.0 on
+   Linux. At batch 1 the fused 4-bit kernel reaches 182 to 199 GB/s median (2.78x to 2.99x faster
+   than fp16 cuBLAS, which reaches 253 to 259 GB/s against a 269 GB/s plain read ceiling) and 225 to
+   259 GB/s on its fastest repetitions before board power capping steps the SM clock down.
+2. **RTX 3050 Laptop GPU** (30 Nov 2026): Ampere `sm_86`, 16 SMs, 4 GB GDDR6, 1.5 MB L2, 176 GB/s
+   peak, driver 621.40, torch 2.12.0+cu130 with CUDA 13.0 on Windows 11, including torch's `tinygemm`
+   (`sm_80+`).
+
+Every kernel passed every correctness case on both GPUs. The H100 run is still to do;
+`TODO-first-gpu-run.md` lists what each run had to confirm and what both runs showed.
 
 ### RTX 3050 Laptop GPU (a laptop GPU result)
 
@@ -106,9 +114,79 @@ Error of the 4-bit format itself, against the float16 weights:
 
 ### Colab T4
 
+Unlike the laptop GPU, the T4 stayed cool (`48` to `62` C in `results/t4/gpu-log.csv`, no thermal
+slowdown) and held its memory clock at `5000` MHz throughout all 20 active (`P0`) samples. Its `fp16`
+cuBLAS baseline at batch 1 reached `253` to `259` GB/s (`79.0%` to `80.8%` of theoretical peak, with
+`p10` to `p90` spreads of `1.5` to `4.1` us), close to the `269` GB/s (`84.1%` of peak) plain read
+kernel, so the baseline comparison is fair. Under sustained load the driver reported software power
+capping (`0x4`, T4's 70 W board limit) and varied the SM clock between `585` and `1590` MHz (median
+`1252` MHz). At batch 1 the fused 4-bit kernel reached `182` to `199` GB/s median (`67.6%` to `74.1%`
+of the plain read kernel, `2.78x` to `2.99x` faster than `fp16` cuBLAS), and its fastest repetitions
+(`time_us_min`) reached `225` to `259` GB/s before power capping lowered the SM clock. It stays ahead
+of `fp16` cuBLAS through batch 4 (`1.24x` to `1.33x`), after which tensor-core `fp16` cuBLAS overtakes
+the FP32 kernel (`0.64x` to `0.70x` at batch 8). Both the lower active SM clock (`585` to `1590` MHz
+against the `1590` MHz boost clock in the model) and the integer bit-unpacking instructions per weight
+contribute to crossing `1.2x` batch 1 time at batch 2 rather than the pure-FP32 estimate of batch 5.
+
 <!-- results:t4:start -->
 
-Not yet measured on a T4 GPU. Running `python -m w4.report results/t4/results.json --readme README.md --tag t4` populates this block.
+GPU: Tesla T4, peak DRAM bandwidth 320 GB/s (device attributes: 2 x memory clock x bus width), a plain read kernel reached 269 GB/s (84.1% of peak), torch 2.14.1+cu130, CUDA 13.0. File: `results/t4/results.json`.
+
+Batch 1 (one token, the decode case):
+
+| Layer (N x K) | Kernel | Time, median (p10 to p90) | Achieved bandwidth | Share of peak | Speedup over fp16 |
+|---|---|---|---|---|---|
+| 4096 x 4096 | 4-bit fused (this repo) | 47.6 us (38.6 to 48.8) | 182 GB/s | 56.9% | 2.79x |
+| 4096 x 4096 | 4-bit naive: dequantize, then cuBLAS | 438.2 us (435.7 to 439.6) | 20 GB/s | 6.2% | 0.30x |
+| 4096 x 4096 | fp16 cuBLAS (torch.mm) | 132.7 us (131.6 to 133.1) | 253 GB/s | 79.0% | baseline |
+| 11008 x 4096 | 4-bit fused (this repo) | 125.6 us (91.7 to 136.9) | 185 GB/s | 57.9% | 2.78x |
+| 11008 x 4096 | 4-bit naive: dequantize, then cuBLAS | 1184.2 us (1174.2 to 1187.8) | 20 GB/s | 6.1% | 0.29x |
+| 11008 x 4096 | fp16 cuBLAS (torch.mm) | 348.6 us (346.8 to 349.1) | 259 GB/s | 80.8% | baseline |
+| 4096 x 11008 | 4-bit fused (this repo) | 121.2 us (94.2 to 126.6) | 192 GB/s | 60.0% | 2.94x |
+| 4096 x 11008 | 4-bit naive: dequantize, then cuBLAS | 1203.6 us (1194.6 to 1210.4) | 19 GB/s | 6.0% | 0.30x |
+| 4096 x 11008 | fp16 cuBLAS (torch.mm) | 356.2 us (353.2 to 357.1) | 253 GB/s | 79.1% | baseline |
+| 8192 x 8192 | 4-bit fused (this repo) | 173.7 us (143.6 to 179.6) | 199 GB/s | 62.3% | 2.99x |
+| 8192 x 8192 | 4-bit naive: dequantize, then cuBLAS | 1790.2 us (1774.5 to 1798.2) | 19 GB/s | 6.0% | 0.29x |
+| 8192 x 8192 | fp16 cuBLAS (torch.mm) | 519.2 us (516.8 to 520.9) | 259 GB/s | 80.8% | baseline |
+
+Fused kernel over the batch (time, share of peak bandwidth, speedup over fp16):
+
+| Batch | 4096 x 4096 | 11008 x 4096 | 4096 x 11008 | 8192 x 8192 |
+|---|---|---|---|---|
+| 1 | 47.6 us, 57%, 2.79x fp16 | 125.6 us, 58%, 2.78x fp16 | 121.2 us, 60%, 2.94x fp16 | 173.7 us, 62%, 2.99x fp16 |
+| 2 | 69.4 us, 39%, 2.17x fp16 | 186.9 us, 39%, 1.98x fp16 | 172.6 us, 42%, 2.28x fp16 | 253.0 us, 43%, 2.19x fp16 |
+| 4 | 113.3 us, 24%, 1.33x fp16 | 299.8 us, 24%, 1.24x fp16 | 314.2 us, 23%, 1.27x fp16 | 459.9 us, 24%, 1.24x fp16 |
+| 8 | 217.1 us, 13%, 0.70x fp16 | 583.7 us, 13%, 0.64x fp16 | 593.1 us, 12%, 0.69x fp16 | 883.4 us, 12%, 0.65x fp16 |
+| 16 | 415.4 us, 7%, 0.38x fp16 | 1212.1 us, 6%, 0.31x fp16 | 1112.9 us, 7%, 0.37x fp16 | 1808.2 us, 6%, 0.32x fp16 |
+| 32 | 972.2 us, 3%, 0.18x fp16 | 2702.4 us, 3%, 0.19x fp16 | 2547.4 us, 3%, 0.19x fp16 | 3939.6 us, 3%, 0.17x fp16 |
+
+Where the fused kernel stops being bandwidth bound:
+
+| Layer (N x K) | Batch where time passes 1.2x batch 1 (measured) | Same, predicted from the FP32 instruction count |
+|---|---|---|
+| 4096 x 4096 | 2 | 5 |
+| 11008 x 4096 | 2 | 5 |
+| 4096 x 11008 | 2 | 5 |
+| 8192 x 8192 | 2 | 5 |
+
+Correctness against a float64 reference:
+
+| Kernel | Reference | Cases | Passed | Worst relative error | Worst max error / max output |
+|---|---|---|---|---|---|
+| 4-bit fused (this repo) | float64, same 4-bit weights | 40 | 40 | 2.16e-04 | 4.04e-04 |
+| 4-bit naive: dequantize, then cuBLAS | float64, same 4-bit weights | 40 | 40 | 4.03e-04 | 7.13e-04 |
+| fp16 cuBLAS (torch.mm) | float64, float16 weights | 32 | 32 | 3.63e-04 | 6.43e-04 |
+
+Error of the 4-bit format itself, against the float16 weights:
+
+| Layer (N x K) | Weight error, relative | Output error, relative | Same q and scales as NumPy |
+|---|---|---|---|
+| 4096 x 4096 | 0.1172 | 0.1179 | yes |
+| 11008 x 4096 | 0.1173 | 0.1172 | not checked |
+| 4096 x 11008 | 0.1172 | 0.1171 | not checked |
+| 8192 x 8192 | 0.1173 | 0.1173 | not checked |
+
+- w4_torch_tinygemm was skipped: needs compute capability 8.0 or newer (bfloat16 tensor cores)
 
 <!-- results:t4:end -->
 

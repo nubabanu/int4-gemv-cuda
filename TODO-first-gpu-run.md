@@ -1,7 +1,7 @@
 # What to check on the first GPU run
 
-The list below is for each new GPU. The first run was on an RTX 3050 Laptop GPU on 30 Nov 2026; what
-it showed is at the end. The T4 and H100 runs are still open.
+The list below is for each new GPU. The RTX 3050 Laptop GPU run (30 Nov 2026) and the Colab Tesla T4
+run (2 Dec 2026) are done and recorded at the end. The H100 run is still open.
 
 ## Build
 
@@ -52,10 +52,13 @@ it showed is at the end. The T4 and H100 runs are still open.
 - [ ] Add a CI step `python -m w4.report results/t4/results.json --readme README.md --tag t4 --check`.
 - [ ] Note `wall_time_s` and replace the run time estimate below with it.
 
-## Expected run time (estimate, not measured)
+## Measured and expected run times
 
-Colab T4: about 2 minutes for the build and 3 to 8 minutes for the run. H100: about 1 to 2 minutes
-for the build and 2 to 4 minutes for the run, with tinygemm included.
+Colab T4 (measured 2 Dec 2026 with `TORCH_CUDA_ARCH_LIST=7.5`): 77.9 s total in `results.json`
+(about 50 s for the `load_inline` build and 28 s for the benchmark). RTX 3050 Laptop GPU (measured
+30 Nov 2026 with `TORCH_CUDA_ARCH_LIST=8.6`): 69 s total including a 39 s build. H100 (estimate, not
+yet measured): about 1 to 2 minutes for the build and 2 to 4 minutes for the run, with tinygemm
+included.
 
 ## What the laptop run showed (RTX 3050 Laptop GPU, 30 Nov 2026, `results/rtx3050-laptop/`)
 
@@ -83,3 +86,28 @@ for the build and 2 to 4 minutes for the run, with tinygemm included.
   repetitions 93 to 102 %. Profiling with Nsight Compute is still to do, preferably on a GPU that
   holds its clock.
 - Run time: 69 s in all, including the build.
+
+## What the Colab T4 run showed (Tesla T4, 2 Dec 2026, `results/t4/`)
+
+- Build: `load_inline` built on Linux with nvcc 13.0 (`torch 2.14.1+cu130`, driver `580.82.07`) and
+  `TORCH_CUDA_ARCH_LIST=7.5` in about 50 s; `wall_time_s` for build plus benchmark was 77.9 s.
+- `kernel_resources`: every kernel spilled 0 bytes (`local_bytes: 0`), using 46 to 124 registers on
+  `sm_75` (`w4_gemv_kernel<2>` used 55 registers with 0 spills).
+- GPU facts: memory clock 5001 MHz and bus width 256 bits from the driver gave 320.064 GB/s peak,
+  matching the 320.0 GB/s datasheet value in `w4/gpus.py`. The plain read kernel reached 269 GB/s
+  (84.1 % of theoretical peak).
+- Correctness: all 112 cases passed (40 fused, 40 naive, 32 fp16 cuBLAS; `tinygemm` was skipped as
+  expected on `sm_75` because it requires `sm_80+`), including batches 3 and 40 and shapes 1001 x 384
+  and 8 x 128. `quantization[0].matches_numpy` was `true`.
+- Timing: every record used `cuda_graph` with no `graph_error`. On 4096 x 4096 (8.65 MB in 4-bit,
+  below 3 x 4 MB L2) `weight_copies` was 2; no `pct_peak_bandwidth` exceeded 80.85 %.
+- fp16 cuBLAS at batch 1 reached 253 to 259 GB/s across all four layers (79.0 to 80.8 % of peak,
+  with tight p10 to p90 spreads of 1.5 to 4.1 us), right next to the 269 GB/s read kernel.
+- At batch 1 the fused 4-bit kernel reached 182 to 199 GB/s median (67.6 to 74.1 % of read kernel
+  bandwidth, 2.78x to 2.99x speedup over fp16 cuBLAS), and its fastest repetitions (`time_us_min`)
+  reached 225 to 259 GB/s. In `results/t4/gpu-log.csv` temperature stayed at 48 to 62 C (no thermal
+  throttling) and memory clock stayed at 5000 MHz across all 20 active (`P0`) samples, while software
+  power capping (`0x4`) varied the SM clock from 585 to 1590 MHz (median 1252 MHz).
+- Time passed 1.2x batch 1 at batch 2 on all four layers, earlier than the 1590 MHz pure-FP32
+  prediction of batch 5 because of both the power-capped SM clock and the integer bit-unpacking
+  instructions per weight.

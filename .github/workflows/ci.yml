@@ -58,6 +58,8 @@ jobs:
         run: python run_bench.py --dry-run --out dry-run-results
       - name: README tables match the committed laptop GPU results
         run: python -m w4.report results/rtx3050-laptop/results.json --readme README.md --tag rtx3050-laptop --check
+      - name: README tables match the committed Colab T4 results
+        run: python -m w4.report results/t4/results.json --readme README.md --tag t4 --check
 
   nvcc:
     # No GPU here: this only compiles the extension, for each architecture, and prints
