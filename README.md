@@ -17,21 +17,26 @@ Every result is checked against a float64 reference.
 
 ## Results
 
-The tables below are written by `python -m w4.report` from the result files. Two GPU runs have been
-measured so far with the default settings of `run_bench.py` (all four shapes, batches 1 to 32,
-50 repetitions of about 3 ms each):
+The tables below are written by `python -m w4.report` from the result files. Three GPUs across
+three NVIDIA generations have been measured with the default settings of `run_bench.py` (all four
+shapes, batches 1 to 32, 50 repetitions of about 3 ms each):
 
-1. **Colab Tesla T4** (2 Dec 2026): Turing `sm_75`, 40 SMs, 16 GB GDDR6, 4 MB L2, 320 GB/s peak from
-   the driver's memory clock and bus width, driver 580.82.07, torch 2.14.1+cu130 with CUDA 13.0 on
-   Linux. At batch 1 the fused 4-bit kernel reaches 182 to 199 GB/s median (2.78x to 2.99x faster
-   than fp16 cuBLAS, which reaches 253 to 259 GB/s against a 269 GB/s plain read ceiling) and 225 to
-   259 GB/s on its fastest repetitions before board power capping steps the SM clock down.
-2. **RTX 3050 Laptop GPU** (30 Nov 2026): Ampere `sm_86`, 16 SMs, 4 GB GDDR6, 1.5 MB L2, 176 GB/s
-   peak, driver 621.40, torch 2.12.0+cu130 with CUDA 13.0 on Windows 11, including torch's `tinygemm`
-   (`sm_80+`).
+1. **NVIDIA RTX PRO 6000 Blackwell Server Edition** (Colab G4, 2 Dec 2026): Blackwell `sm_120`,
+   188 SMs, 96 GB GDDR7 ECC, 128 MB L2, 1598 GB/s peak from the driver's memory clock and bus width,
+   driver 580.82.07, torch 2.14.1+cu130 with CUDA 13.0 on Linux. At batch 1 the fused 4-bit kernel
+   reaches 1030 to 1289 GB/s (2.91x to 3.57x faster than fp16 cuBLAS at 1301 to 1435 GB/s, against a
+   1530 GB/s plain read ceiling), matches torch's own `tinygemm` (`sm_80+`, 1018 to 1347 GB/s) with
+   10x lower numerical error, and stays ahead of fp16 cuBLAS through batch 8 (1.28x to 1.53x).
+2. **Colab Tesla T4** (2 Dec 2026): Turing `sm_75`, 40 SMs, 16 GB GDDR6, 4 MB L2, 320 GB/s peak,
+   driver 580.82.07, torch 2.14.1+cu130 with CUDA 13.0 on Linux. At batch 1 the fused 4-bit kernel
+   reaches 182 to 199 GB/s median (2.78x to 2.99x faster than fp16 cuBLAS, which reaches 253 to
+   259 GB/s against a 269 GB/s plain read ceiling) and 225 to 259 GB/s on its fastest repetitions
+   before board power capping steps the SM clock down.
+3. **RTX 3050 Laptop GPU** (30 Nov 2026): Ampere `sm_86`, 16 SMs, 4 GB GDDR6, 1.5 MB L2, 176 GB/s
+   peak, driver 621.40, torch 2.12.0+cu130 with CUDA 13.0 on Windows 11.
 
-Every kernel passed every correctness case on both GPUs. The H100 run is still to do;
-`TODO-first-gpu-run.md` lists what each run had to confirm and what both runs showed.
+Every kernel passed every correctness case on all three GPUs. `TODO-first-gpu-run.md` lists what
+each run had to confirm and what all three runs showed.
 
 ### RTX 3050 Laptop GPU (a laptop GPU result)
 
@@ -190,13 +195,87 @@ Error of the 4-bit format itself, against the float16 weights:
 
 <!-- results:t4:end -->
 
-### H100
+### NVIDIA RTX PRO 6000 Blackwell Server Edition (Colab G4)
 
-<!-- results:h100:start -->
+On the 96 GB server card (`sm_120`, 188 SMs, 128 MB L2, `results/rtx-pro-6000-blackwell/gpu-log.csv`),
+temperature stayed between `28` and `48` C across all 19 active (`P0`) samples, memory clock stayed
+at `12481` MHz (`1598` GB/s peak), SM clock had a median of `2295` MHz (up to `2422` MHz), and the
+widest `p10` to `p90` spread across all 96 timed measurements was `5.9%` of the median (`0.0` to
+`0.3` us at batch 1). Because the L2 cache is `128` MB, the timer cycled through `47` weight copies
+on `4096 x 4096`, `18` on `11008 x 4096` and `4096 x 11008`, and `12` on `8192 x 8192` so every
+launch read cold weights from GDDR7. At batch 1 `fp16` cuBLAS reached `1301` to `1435` GB/s (`81.5%`
+to `89.8%` of peak) against `1530` GB/s (`95.7%` of peak) for the plain read kernel. The fused 4-bit
+kernel reached `1030` to `1289` GB/s (`64.5%` to `80.7%` of peak, `67.4%` to `84.3%` of the plain
+read kernel, `2.91x` to `3.57x` faster than `fp16` cuBLAS), slightly ahead of torch's `tinygemm` on
+`4096 x 4096` (`1030` vs `1018` GB/s) and within `4%` to `15%` on the larger shapes (`1289` vs
+`1347` GB/s on `8192 x 8192`) while keeping `float32` accumulation accuracy (`2.16e-04` worst
+relative error vs `2.14e-03` for `bfloat16` `tinygemm`). It remained `1.28x` to `1.53x` faster than
+`fp16` cuBLAS at batch 8 before tensor-core `fp16` cuBLAS overtook it at batch 16 (`0.50x` to `0.69x`).
 
-Not yet measured on an H100 GPU. Running `python -m w4.report results/h100/results.json --readme README.md --tag h100` populates this block.
+<!-- results:rtx-pro-6000-blackwell:start -->
 
-<!-- results:h100:end -->
+GPU: NVIDIA RTX PRO 6000 Blackwell Server Edition, peak DRAM bandwidth 1598 GB/s (device attributes: 2 x memory clock x bus width), a plain read kernel reached 1530 GB/s (95.7% of peak), torch 2.14.1+cu130, CUDA 13.0. File: `results/rtx-pro-6000-blackwell/results.json`.
+
+Batch 1 (one token, the decode case):
+
+| Layer (N x K) | Kernel | Time, median (p10 to p90) | Achieved bandwidth | Share of peak | Speedup over fp16 |
+|---|---|---|---|---|---|
+| 4096 x 4096 | 4-bit fused (this repo) | 8.4 us (8.4 to 8.4) | 1030 GB/s | 64.5% | 3.07x |
+| 4096 x 4096 | 4-bit torch tinygemm (bf16) | 8.5 us (8.5 to 8.5) | 1018 GB/s | 63.7% | 3.03x |
+| 4096 x 4096 | 4-bit naive: dequantize, then cuBLAS | 30.7 us (30.7 to 30.8) | 282 GB/s | 17.7% | 0.84x |
+| 4096 x 4096 | fp16 cuBLAS (torch.mm) | 25.8 us (25.8 to 25.8) | 1301 GB/s | 81.5% | baseline |
+| 11008 x 4096 | 4-bit fused (this repo) | 19.6 us (19.5 to 19.6) | 1190 GB/s | 74.5% | 3.21x |
+| 11008 x 4096 | 4-bit torch tinygemm (bf16) | 18.1 us (18.0 to 18.1) | 1289 GB/s | 80.7% | 3.48x |
+| 11008 x 4096 | 4-bit naive: dequantize, then cuBLAS | 72.2 us (72.1 to 72.3) | 322 GB/s | 20.2% | 0.87x |
+| 11008 x 4096 | fp16 cuBLAS (torch.mm) | 62.9 us (62.8 to 62.9) | 1435 GB/s | 89.8% | baseline |
+| 4096 x 11008 | 4-bit fused (this repo) | 21.7 us (21.5 to 21.8) | 1071 GB/s | 67.0% | 2.91x |
+| 4096 x 11008 | 4-bit torch tinygemm (bf16) | 18.6 us (18.6 to 18.7) | 1254 GB/s | 78.5% | 3.41x |
+| 4096 x 11008 | 4-bit naive: dequantize, then cuBLAS | 72.8 us (72.3 to 72.9) | 320 GB/s | 20.0% | 0.87x |
+| 4096 x 11008 | fp16 cuBLAS (torch.mm) | 63.3 us (63.2 to 63.4) | 1424 GB/s | 89.2% | baseline |
+| 8192 x 8192 | 4-bit fused (this repo) | 26.9 us (26.8 to 26.9) | 1289 GB/s | 80.7% | 3.57x |
+| 8192 x 8192 | 4-bit torch tinygemm (bf16) | 25.7 us (25.7 to 26.0) | 1347 GB/s | 84.3% | 3.73x |
+| 8192 x 8192 | 4-bit naive: dequantize, then cuBLAS | 160.9 us (160.7 to 161.1) | 215 GB/s | 13.5% | 0.60x |
+| 8192 x 8192 | fp16 cuBLAS (torch.mm) | 95.9 us (95.8 to 96.1) | 1400 GB/s | 87.6% | baseline |
+
+Fused kernel over the batch (time, share of peak bandwidth, speedup over fp16):
+
+| Batch | 4096 x 4096 | 11008 x 4096 | 4096 x 11008 | 8192 x 8192 |
+|---|---|---|---|---|
+| 1 | 8.4 us, 64%, 3.07x fp16 | 19.6 us, 74%, 3.21x fp16 | 21.7 us, 67%, 2.91x fp16 | 26.9 us, 81%, 3.57x fp16 |
+| 2 | 10.2 us, 53%, 2.88x fp16 | 20.6 us, 71%, 3.19x fp16 | 22.6 us, 65%, 2.79x fp16 | 28.4 us, 76%, 3.44x fp16 |
+| 4 | 13.7 us, 40%, 1.87x fp16 | 25.2 us, 58%, 2.44x fp16 | 32.5 us, 45%, 1.94x fp16 | 37.2 us, 58%, 2.63x fp16 |
+| 8 | 20.1 us, 27%, 1.28x fp16 | 41.3 us, 36%, 1.49x fp16 | 46.5 us, 32%, 1.35x fp16 | 64.3 us, 34%, 1.53x fp16 |
+| 16 | 51.6 us, 11%, 0.50x fp16 | 103.8 us, 14%, 0.60x fp16 | 115.6 us, 13%, 0.55x fp16 | 142.1 us, 15%, 0.69x fp16 |
+| 32 | 125.9 us, 5%, 0.23x fp16 | 313.7 us, 5%, 0.20x fp16 | 332.8 us, 5%, 0.20x fp16 | 422.5 us, 5%, 0.24x fp16 |
+
+Where the fused kernel stops being bandwidth bound:
+
+| Layer (N x K) | Batch where time passes 1.2x batch 1 (measured) | Same, predicted from the FP32 instruction count |
+|---|---|---|
+| 4096 x 4096 | 2 | 17 |
+| 11008 x 4096 | 4 | 17 |
+| 4096 x 11008 | 4 | 17 |
+| 8192 x 8192 | 4 | 17 |
+
+Correctness against a float64 reference:
+
+| Kernel | Reference | Cases | Passed | Worst relative error | Worst max error / max output |
+|---|---|---|---|---|---|
+| 4-bit fused (this repo) | float64, same 4-bit weights | 40 | 40 | 2.16e-04 | 4.30e-04 |
+| 4-bit torch tinygemm (bf16) | float64, same 4-bit weights, bfloat16 scales and x | 32 | 32 | 2.14e-03 | 3.67e-03 |
+| 4-bit naive: dequantize, then cuBLAS | float64, same 4-bit weights | 40 | 40 | 3.70e-04 | 6.58e-04 |
+| fp16 cuBLAS (torch.mm) | float64, float16 weights | 32 | 32 | 3.28e-04 | 6.13e-04 |
+
+Error of the 4-bit format itself, against the float16 weights:
+
+| Layer (N x K) | Weight error, relative | Output error, relative | Same q and scales as NumPy |
+|---|---|---|---|
+| 4096 x 4096 | 0.1172 | 0.1173 | yes |
+| 11008 x 4096 | 0.1173 | 0.1175 | not checked |
+| 4096 x 11008 | 0.1173 | 0.1170 | not checked |
+| 8192 x 8192 | 0.1173 | 0.1174 | not checked |
+
+<!-- results:rtx-pro-6000-blackwell:end -->
 
 ## What is measured
 

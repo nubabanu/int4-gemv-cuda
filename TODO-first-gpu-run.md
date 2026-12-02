@@ -1,7 +1,8 @@
 # What to check on the first GPU run
 
-The list below is for each new GPU. The RTX 3050 Laptop GPU run (30 Nov 2026) and the Colab Tesla T4
-run (2 Dec 2026) are done and recorded at the end. The H100 run is still open.
+The list below is for each new GPU. All three runs are done and recorded at the end: RTX 3050 Laptop
+GPU (30 Nov 2026), Colab Tesla T4 (2 Dec 2026), and NVIDIA RTX PRO 6000 Blackwell Server Edition on
+Colab G4 (2 Dec 2026).
 
 ## Build
 
@@ -52,13 +53,13 @@ run (2 Dec 2026) are done and recorded at the end. The H100 run is still open.
 - [ ] Add a CI step `python -m w4.report results/t4/results.json --readme README.md --tag t4 --check`.
 - [ ] Note `wall_time_s` and replace the run time estimate below with it.
 
-## Measured and expected run times
+## Measured run times
 
 Colab T4 (measured 2 Dec 2026 with `TORCH_CUDA_ARCH_LIST=7.5`): 77.9 s total in `results.json`
 (about 50 s for the `load_inline` build and 28 s for the benchmark). RTX 3050 Laptop GPU (measured
-30 Nov 2026 with `TORCH_CUDA_ARCH_LIST=8.6`): 69 s total including a 39 s build. H100 (estimate, not
-yet measured): about 1 to 2 minutes for the build and 2 to 4 minutes for the run, with tinygemm
-included.
+30 Nov 2026 with `TORCH_CUDA_ARCH_LIST=8.6`): 69 s total including a 39 s build. NVIDIA RTX PRO 6000
+Blackwell Server Edition on Colab G4 (measured 2 Dec 2026 with `TORCH_CUDA_ARCH_LIST=12.0`): 35.4 s
+total including build and `tinygemm`.
 
 ## What the laptop run showed (RTX 3050 Laptop GPU, 30 Nov 2026, `results/rtx3050-laptop/`)
 
@@ -111,3 +112,31 @@ included.
 - Time passed 1.2x batch 1 at batch 2 on all four layers, earlier than the 1590 MHz pure-FP32
   prediction of batch 5 because of both the power-capped SM clock and the integer bit-unpacking
   instructions per weight.
+
+## What the Blackwell server run showed (RTX PRO 6000 Blackwell Server Edition, 2 Dec 2026, `results/rtx-pro-6000-blackwell/`)
+
+- Build: `load_inline` built on Linux with nvcc 13.0 (`torch 2.14.1+cu130`, driver `580.82.07`) and
+  `TORCH_CUDA_ARCH_LIST=12.0` (`sm_120`); `wall_time_s` for build plus benchmark (including
+  `tinygemm`) was 35.4 s.
+- `kernel_resources`: `w4_gemv_kernel<2>` used 48 registers and spilled 16 bytes (`local_bytes: 16`);
+  every other kernel spilled 0 bytes (`34` to `157` registers). Batch 2 was completely in line in the
+  sweep (`10.2`, `20.6`, `22.6`, and `28.4` us, smoothly between batch 1 and batch 4).
+- GPU facts: memory clock 12481 MHz and bus width 512 bits from the driver gave 1597.568 GB/s peak;
+  the plain read kernel reached 1530 GB/s (95.7 % of theoretical peak).
+- Correctness: all 144 cases passed (40 fused, 32 tinygemm bf16, 40 naive, 32 fp16 cuBLAS), including
+  batches 3 and 40 and shapes 1001 x 384 and 8 x 128. `quantization[0].matches_numpy` was `true`.
+- Timing: every record used `cuda_graph` with no `graph_error`. With the 128 MB L2 cache,
+  `weight_copies` cycled through 47 copies on 4096 x 4096, 18 on 11008 x 4096 and 4096 x 11008, and
+  12 on 8192 x 8192; no `pct_peak_bandwidth` exceeded 92.52 %.
+- Clock and spread: in `results/rtx-pro-6000-blackwell/gpu-log.csv` temperature stayed at 28 to 48 C
+  and memory clock stayed at 12481 MHz across all 19 active (`P0`) samples (median SM clock 2295 MHz,
+  max 2422 MHz). The widest p10 to p90 spread across all 96 timed records was 5.9 % of the median
+  (0.0 to 0.3 us at batch 1).
+- At batch 1 fp16 cuBLAS reached 1301 to 1435 GB/s (81.5 to 89.8 % of peak). The fused 4-bit kernel
+  reached 1030 to 1289 GB/s (64.5 to 80.7 % of peak, 67.4 to 84.3 % of the read kernel, 2.91x to
+  3.57x speedup over fp16 cuBLAS), matching torch's `tinygemm` (1018 to 1347 GB/s) within 1 to 15 %
+  at 10x lower relative error (`2.16e-04` vs `2.14e-03`), and remained 1.28x to 1.53x faster than
+  fp16 cuBLAS at batch 8.
+- Time passed 1.2x batch 1 at batch 2 on 4096 x 4096 and batch 4 on the three larger shapes, against
+  an upper-bound pure-FP32 prediction of batch 17 (on `sm_120`, integer bit-shift/mask nibble
+  unpacking shares execution bandwidth with FP32 instructions).
