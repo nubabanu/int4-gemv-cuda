@@ -1,5 +1,20 @@
 # int4-gemv-cuda
 
+[![ci](https://github.com/zuhalsicim/int4-gemv-cuda/actions/workflows/ci.yml/badge.svg)](https://github.com/zuhalsicim/int4-gemv-cuda/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+[![CUDA](https://img.shields.io/badge/CUDA-sm__75%20%7C%20sm__86%20%7C%20sm__120-76B900)](src/)
+[![HF Space](https://img.shields.io/badge/Hugging%20Face-GPU%20Inference%20Lab-yellow)](https://huggingface.co/spaces/ZuhalSicim/gpu-inference-lab)
+
+**Interactive Roofline Lab:** [GPU Inference Lab](https://huggingface.co/spaces/ZuhalSicim/gpu-inference-lab) · **Technical Write-up:** [Hugging Face Blog](https://huggingface.co/blog/ZuhalSicim/speculative-decoding-under-load-a100) · **Project page & proof:** [zuhalsicimkaradavut.com/projects/int4-gemv-cuda](https://zuhalsicimkaradavut.com/projects/int4-gemv-cuda/) · **Author:** [Zuhal Karadavut (@zuhalsicim)](https://zuhalsicimkaradavut.com)
+
+**Key results (hand-written fused W4A16 CUDA GEMV, group size 128, 128-bit coalesced loads, 0 register spills under `nvcc 12.8` & `13.5`, cold-L2 CUDA graphs):**
+- **RTX PRO 6000 Blackwell (`sm_120`, `1,530 GB/s` plain-read ceiling):** **`1,030` to `1,289 GB/s`** at batch 1 across 7B and 70B shapes (**`2.91x` to `3.57x`** faster than `fp16` cuBLAS), staying ahead through **batch 8** before Tensor-Core cuBLAS overtakes at batch 16.
+- **Accuracy vs PyTorch `tinygemm`:** matches `bfloat16` `tinygemm` (`1,018` to `1,347 GB/s`) with **`10x` lower worst-case relative error** against `float64` (`2.16e-04` vs `2.14e-03`, `144/144` checks passed).
+- **Why fusion matters:** unfused dequantize-to-`fp16` + cuBLAS collapses to **`215 GB/s` (`0.60x`)**.
+- **Tesla T4 (`sm_75`, `269 GB/s` plain read):** **`182` to `199 GB/s`** median (**`2.78x` to `2.99x`** over `fp16` cuBLAS, peaking at `259 GB/s` before 70 W power throttling), ahead through batch 4.
+
+![Fused 4-Bit CUDA GEMV on RTX PRO 6000 Blackwell and Tesla T4](https://huggingface.co/datasets/ZuhalSicim/spec-decode-under-load/resolve/main/assets/viral_chart_blackwell_int4.png)
+
 How close to the memory-bandwidth limit can a CUDA kernel I write myself get for LLM decode with
 4-bit weights?
 
