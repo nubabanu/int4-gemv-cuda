@@ -1,0 +1,28 @@
+cff-version: 1.2.0
+message: "If you use this CUDA kernel or benchmark suite, please cite it as below."
+type: software
+title: "int4-gemv-cuda: fused 4-bit weight-only CUDA GEMV for Blackwell and Turing GPUs"
+version: 1.0.0
+date-released: "2026-12-03"
+abstract: >-
+  Hand-written fused W4A16 CUDA GEMV kernel (group size 128, 128-bit coalesced loads,
+  register-only mantissa unpacking, float32 accumulation, zero register spills) timed with
+  cold-L2 CUDA graphs. Reaches 1,030 to 1,289 GB/s on NVIDIA RTX PRO 6000 Blackwell
+  (2.91x to 3.57x over fp16 cuBLAS, 10x lower relative error than PyTorch tinygemm) and
+  182 to 199 GB/s on Tesla T4.
+authors:
+  - family-names: Karadavut
+    given-names: Zuhal
+    alias: zuhalsicim
+    orcid: "https://orcid.org/0009-0008-0228-3282"
+repository-code: "https://github.com/zuhalsicim/int4-gemv-cuda"
+url: "https://zuhalsicimkaradavut.com/projects/int4-gemv-cuda/"
+license: MIT
+keywords:
+  - cuda
+  - int4
+  - gemv
+  - quantization
+  - blackwell
+  - llm-inference
+  - roofline
