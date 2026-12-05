@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Zuhal Karadavut
+
 """Timing.
 
 On the GPU: warm-up, then an estimate of one launch, then a CUDA graph of L launches that cycle

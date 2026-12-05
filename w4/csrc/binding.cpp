@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Zuhal Karadavut
+
 // Declarations of the functions in binding.cu. load_inline puts #include <torch/extension.h> in front
 // of this and generates the Python bindings after it.
 #include <cstdint>

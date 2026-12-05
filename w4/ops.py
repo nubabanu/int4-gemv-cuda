@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Zuhal Karadavut
+
 """The operations the runner times: the CUDA extension, and a CPU stand-in for the dry run in CI."""
 
 import hashlib

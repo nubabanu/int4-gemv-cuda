@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Zuhal Karadavut
+
 """Markdown tables from a results.json.
 
 python -m w4.report results/t4/results.json                      print the tables

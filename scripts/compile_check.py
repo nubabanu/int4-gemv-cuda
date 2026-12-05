@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Zuhal Karadavut
+
 """Compile the extension without a GPU, the way load_inline would, and report registers and spills.
 
 The C++ part (declarations and the generated Python bindings) goes through the host compiler, the

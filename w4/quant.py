@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Zuhal Karadavut
+
 """NumPy reference for the 4-bit weight format that the CUDA kernels read.
 
 The format is the same in this file, in torch_quant.py and in csrc/kernels.cuh:

@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Zuhal Karadavut
+
 // Torch entry points. w4/ops.py appends this file to kernels.cuh and compiles both as one source
 // with torch.utils.cpp_extension.load_inline. The declarations for the Python module are in
 // binding.cpp.

@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Zuhal Karadavut
+
 """Datasheet numbers for GPUs I may run on. The peak bandwidth in the results comes from the device
 attributes; this table is a cross-check, and the only source for the tensor-core peak."""
 

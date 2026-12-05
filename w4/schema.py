@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Zuhal Karadavut
+
 """The layout of results.json, and a check that a file follows it."""
 
 from typing import Any

@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Zuhal Karadavut
+
 // 4-bit weight-only GEMV/GEMM for LLM decode, and two helpers (a dequantizer and a read kernel).
 //
 // Weight format (the same as w4/quant.py): W is [N, K]; per row, groups of G columns share one

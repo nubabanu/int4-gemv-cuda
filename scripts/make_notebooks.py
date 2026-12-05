@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Zuhal Karadavut
+
 """Write colab.ipynb (clones the repository) and colab_standalone.ipynb (carries every source file
 itself, so it runs without access to the repository). Both are generated from the files here.
 

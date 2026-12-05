@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Zuhal Karadavut
+
 """How close to the memory-bandwidth limit does a 4-bit GEMV get on this GPU?
 
 python run_bench.py --out results/t4               all shapes, batches 1 to 32

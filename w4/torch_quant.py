@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Zuhal Karadavut
+
 """The format of quant.py in torch, on any device. The tests check that both agree bit for bit."""
 
 import torch

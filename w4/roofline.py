@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Zuhal Karadavut
+
 """Bytes, operations and the two ceilings of the roofline model for y = x @ W.T with M batch rows.
 
 Every kernel must at least read W in its format once, read x and write y (both float16).
