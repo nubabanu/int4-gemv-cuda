@@ -6,7 +6,7 @@
 The format is the same in this file, in torch_quant.py and in csrc/kernels.cuh:
 
 - A weight matrix W has shape [N, K]: N output features, K input features, y = x @ W.T.
-- Each row is cut into groups of G consecutive columns (G = 128 by default).
+- Each row is cut into groups of G consecutive columns (G = 128 in the published timings).
 - Each group has one float16 scale s = max|w| / 7, rounded to float16.
 - Each weight is stored as q = round(w / s), clamped to -8..7, plus 8. So q is 0..15.
 - The dequantized weight is (q - 8) * s. In float32 this product is exact.
@@ -14,6 +14,8 @@ The format is the same in this file, in torch_quant.py and in csrc/kernels.cuh:
   sits in bits 4 * i to 4 * i + 3 of word j. The packed matrix is int32 [N, K / 8].
 
 This is the symmetric group-wise format that GPTQ and Marlin use with G = 128.
+The reference accepts any positive multiple of 32. CHECKED_GROUP_SIZES is (128, 64):
+64 packs and unpacks exactly on the CPU and is not in the committed timing tables.
 """
 
 import numpy as np
@@ -23,6 +25,9 @@ OFFSET = 8
 CHUNK = 32  # weights per 128-bit load in the kernels
 FUSED_THREADS = 128  # threads per block of the fused kernel
 WARP = 32
+# Published CUDA timings use this group size. 64 is reference-path only.
+TIMED_GROUP_SIZE = 128
+CHECKED_GROUP_SIZES: tuple[int, ...] = (TIMED_GROUP_SIZE, 64)
 
 
 def check_shape(k: int, group_size: int) -> None:

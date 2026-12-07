@@ -8,7 +8,7 @@
 **Interactive Roofline Lab:** [GPU Inference Lab](https://huggingface.co/spaces/ZuhalSicim/gpu-inference-lab) · **Technical Write-up:** [Hugging Face Blog](https://huggingface.co/blog/ZuhalSicim/speculative-decoding-under-load-a100) · **Project page & proof:** [zuhalsicimkaradavut.com/projects/int4-gemv-cuda](https://zuhalsicimkaradavut.com/projects/int4-gemv-cuda/) · **Author:** [Zuhal Karadavut (@zuhalsicim)](https://zuhalsicimkaradavut.com)
 
 **Key results (hand-written fused W4A16 CUDA GEMV, group size 128, 128-bit coalesced loads, 0 register spills under `nvcc 12.8` & `13.5`, cold-L2 CUDA graphs):**
-- **RTX PRO 6000 Blackwell (`sm_120`, `1,530 GB/s` plain-read ceiling):** **`1,030` to `1,289 GB/s`** at batch 1 across 7B and 70B shapes (**`2.91x` to `3.57x`** faster than `fp16` cuBLAS), staying ahead through **batch 8** before Tensor-Core cuBLAS overtakes at batch 16.
+- **RTX PRO 6000 Blackwell (`sm_120`, `1,530 GB/s` plain-read ceiling):** **`1,030` to `1,289 GB/s`** at batch 1 across 7B and 70B shapes (**`2.91x` to `3.57x`** faster than `fp16` cuBLAS). **`3.57x`** is the fused kernel at batch 1 on `8192 x 8192`. It stays ahead through **batch 8** before Tensor-Core fp16 cuBLAS overtakes at larger batch (batch 16).
 - **Accuracy vs PyTorch `tinygemm`:** matches `bfloat16` `tinygemm` (`1,018` to `1,347 GB/s`) with **`10x` lower worst-case relative error** against `float64` (`2.16e-04` vs `2.14e-03`, `144/144` checks passed).
 - **Why fusion matters:** unfused dequantize-to-`fp16` + cuBLAS collapses to **`215 GB/s` (`0.60x`)**.
 - **Tesla T4 (`sm_75`, `269 GB/s` plain read):** **`182` to `199 GB/s`** median (**`2.78x` to `2.99x`** over `fp16` cuBLAS, peaking at `259 GB/s` before 70 W power throttling), ahead through batch 4.
@@ -40,8 +40,9 @@ shapes, batches 1 to 32, 50 repetitions of about 3 ms each):
    188 SMs, 96 GB GDDR7 ECC, 128 MB L2, 1598 GB/s peak from the driver's memory clock and bus width,
    driver 580.82.07, torch 2.14.1+cu130 with CUDA 13.0 on Linux. At batch 1 the fused 4-bit kernel
    reaches 1030 to 1289 GB/s (2.91x to 3.57x faster than fp16 cuBLAS at 1301 to 1435 GB/s, against a
-   1530 GB/s plain read ceiling), matches torch's own `tinygemm` (`sm_80+`, 1018 to 1347 GB/s) with
-   10x lower numerical error, and stays ahead of fp16 cuBLAS through batch 8 (1.28x to 1.53x).
+   1530 GB/s plain read ceiling; 3.57x is the fused kernel at batch 1 on 8192 x 8192), matches torch's
+   own `tinygemm` (`sm_80+`, 1018 to 1347 GB/s) with 10x lower numerical error, and stays ahead of
+   fp16 cuBLAS through batch 8 (1.28x to 1.53x). Tensor-Core fp16 cuBLAS overtakes it at larger batch.
 2. **Colab Tesla T4** (2 Dec 2026): Turing `sm_75`, 40 SMs, 16 GB GDDR6, 4 MB L2, 320 GB/s peak,
    driver 580.82.07, torch 2.14.1+cu130 with CUDA 13.0 on Linux. At batch 1 the fused 4-bit kernel
    reaches 182 to 199 GB/s median (2.78x to 2.99x faster than fp16 cuBLAS, which reaches 253 to
@@ -221,7 +222,8 @@ on `4096 x 4096`, `18` on `11008 x 4096` and `4096 x 11008`, and `12` on `8192 x
 launch read cold weights from GDDR7. At batch 1 `fp16` cuBLAS reached `1301` to `1435` GB/s (`81.5%`
 to `89.8%` of peak) against `1530` GB/s (`95.7%` of peak) for the plain read kernel. The fused 4-bit
 kernel reached `1030` to `1289` GB/s (`64.5%` to `80.7%` of peak, `67.4%` to `84.3%` of the plain
-read kernel, `2.91x` to `3.57x` faster than `fp16` cuBLAS), slightly ahead of torch's `tinygemm` on
+read kernel, `2.91x` to `3.57x` faster than `fp16` cuBLAS; `3.57x` is the fused kernel at batch 1
+on `8192 x 8192`), slightly ahead of torch's `tinygemm` on
 `4096 x 4096` (`1030` vs `1018` GB/s) and within `4%` to `15%` on the larger shapes (`1289` vs
 `1347` GB/s on `8192 x 8192`) while keeping `float32` accumulation accuracy (`2.16e-04` worst
 relative error vs `2.14e-03` for `bfloat16` `tinygemm`). It remained `1.28x` to `1.53x` faster than
@@ -301,7 +303,8 @@ y = x W^T for a batch of M rows of x. Each row of W is cut into groups of 128 co
 float16 scale s, the largest absolute weight of the group divided by 7. A weight is stored as a
 4-bit number q from 0 to 15 and means (q - 8) times s. Eight of them go into one 32-bit word. This
 is the symmetric format that GPTQ and Marlin use with group size 128. It costs 4.125 bits per
-weight, so a 4096 x 4096 layer is 8.65 MB instead of 33.55 MB in float16.
+weight, so a 4096 x 4096 layer is 8.65 MB instead of 33.55 MB in float16. The NumPy reference
+also packs and unpacks group size 64 exactly on the CPU. The committed timing tables do not use it.
 
 `w4/quant.py` is the NumPy version of this format and the reference for everything else.
 `w4/torch_quant.py` does the same in torch, and the tests check that both give the same bits.
@@ -392,16 +395,22 @@ and 13.5 for sm_75, sm_80 and sm_90, and prints the registers and spills of ever
 
 ## Limits
 
-The weights are random. Speed does not depend on the values, but the error of the 4-bit format
+The 3.57x figure is the fused kernel at batch 1 on 8192 x 8192 on an RTX PRO 6000 Blackwell,
+against fp16 cuBLAS on that shape. Tensor-Core fp16 cuBLAS overtakes it at larger batch: the fused
+kernel is still ahead at batch 8 and behind at batch 16. The kernel uses the float32 units, not
+tensor cores. Once the batch is past that point, a tensor-core kernel such as Marlin is the right
+tool. I did not write one.
+
+The weights are synthetic. Speed does not depend on the values, but the error of the 4-bit format
 does, and real LLM weights have outliers that random normal weights do not have. The format error
 here is not the error on a real model.
 
+The committed Blackwell and T4 timing tables use group size 128. The NumPy reference also packs
+and unpacks group size 64 exactly on the CPU (any positive multiple of 32 is accepted; 64 is the
+size the CPU test checks besides 128). That check does not change those timing tables.
+
 The format is symmetric with one scale per group and no zero points. Formats with zero points or
 reordered columns need a few more bytes and instructions.
-
-The fused kernel uses the float32 units, not tensor cores. Once the batch is past the point where it
-stops being bandwidth bound, a tensor-core kernel such as Marlin is the right tool. I did not write
-one.
 
 Each layer is timed alone. In a model, kernels run back to back and the cache holds other data,
 so whole-model numbers will differ.
