@@ -295,6 +295,38 @@ Error of the 4-bit format itself, against the float16 weights:
 
 <!-- results:rtx-pro-6000-blackwell:end -->
 
+### AMD Radeon RX 6950 XT (OpenCL)
+
+This is an OpenCL run of the same group-wise 4-bit arithmetic on an AMD Radeon RX 6950 XT. It is
+not a CUDA run, and it does not replace the RTX PRO 6000 Blackwell, Tesla T4, or RTX 3050 Laptop
+tables above. There is no fp16 cuBLAS baseline in this run.
+
+The device was selected by the OpenCL board name `AMD Radeon RX 6950 XT` (gfx1030, 40 compute
+units in clinfo and in OpenCL, driver `3652.0 (PAL,LC)`). Device index 0 on this machine is the
+one-compute-unit iGPU (`AMD Radeon(TM) Graphics`, gfx1036) and was not timed. AMD's product page
+lists 80 compute units; OpenCL reports workgroup processors for this GPU.
+
+Both kernels use the format in `w4/quant.py`: group size 128, q means `(q - 8) * scale`, eight
+values packed in a 32-bit word, float32 accumulation, float16 store. A small shape was checked
+against that NumPy reference before timing. Batch 1, shape 8192 x 8192, was then timed with
+OpenCL event profiling after 20 warmup launches (50 profiled launches, one weight buffer).
+Achieved bandwidth is `w4.roofline.min_bytes`: packed weights and scales once, plus float16 x and
+y, 34,635,776 bytes.
+
+AMD's product page lists up to 576 GB/s of GDDR6 and 128 MB of Infinity Cache for this board.
+Those figures were not measured here. The working set is about 34.6 MB, so after warmup the
+profiled time can include Infinity Cache hits. This is not a cold-GDDR sweep and not the CUDA
+cold-L2 measurement used for the tables above.
+
+| Kernel | Time, median (p10 to p90) | Achieved bandwidth |
+|---|---|---|
+| OpenCL fused | 35.32 us (34.916 to 35.484) | 980.6278595696489 GB/s |
+| OpenCL naive | 660.22 us (614.184 to 785.62) | 52.4609614976826 GB/s |
+
+The 8192 x 8192 outputs matched the float64 NumPy reference (relative error 2.05e-4). File:
+`results/rx6950xt-opencl/results.json`. `python -m opencl.bench` repeats the run.
+`pytest tests/test_opencl_gemv.py` checks the small shape and skips when this board is absent.
+
 ## What is measured
 
 ### The weight format
@@ -432,6 +464,7 @@ Its bandwidth is counted with the bytes of this format, so it is slightly unders
 ## Files
 
 - `w4/csrc/kernels.cuh`, the CUDA kernels; `w4/csrc/binding.cu`, the torch entry points
+- `opencl/w4_gemv.cl`, the OpenCL kernels for the same arithmetic; `opencl/gemv.py`, the runner; `results/rx6950xt-opencl/`, the RX 6950 XT measurement
 - `w4/quant.py`, the NumPy reference; `w4/torch_quant.py`, the same in torch
 - `w4/roofline.py`, bytes, operations and limits; `w4/gpus.py`, datasheet values for a cross-check
 - `w4/bench.py`, timing; `w4/schema.py`, the layout of `results.json`; `w4/report.py`, the tables
