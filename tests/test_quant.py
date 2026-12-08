@@ -86,6 +86,59 @@ def test_pack_rejects_bad_input() -> None:
         quant.pack(np.zeros((1, 12), dtype=np.uint8))
     with pytest.raises(TypeError):
         quant.pack(np.zeros((1, 8), dtype=np.int32))
+    with pytest.raises(TypeError):
+        quant.pack(np.zeros((8,), dtype=np.uint8))
+
+
+def test_zero_point_pack_rejects_bad_input() -> None:
+    q = np.zeros((2, 16), dtype=np.uint8)
+    with pytest.raises(ValueError, match="4-bit values"):
+        quant.pack(q, np.full((2, 3), 16, dtype=np.uint8))
+    with pytest.raises(TypeError, match="2-D uint8"):
+        quant.pack(q, np.zeros((2, 3), dtype=np.int32))
+    with pytest.raises(TypeError, match="2-D uint8"):
+        quant.pack(q, np.zeros((2, 3), dtype=np.float16))
+    with pytest.raises(TypeError, match="2-D uint8"):
+        quant.pack(q, np.zeros((3,), dtype=np.uint8))
+    with pytest.raises(TypeError, match="2-D uint8"):
+        quant.pack(q, np.zeros((2, 1, 3), dtype=np.uint8))
+    with pytest.raises(ValueError, match="rows"):
+        quant.pack(q, np.zeros((3, 2), dtype=np.uint8))
+    with pytest.raises(ValueError, match="rows"):
+        quant.pack(q, np.zeros((1, 2), dtype=np.uint8))
+
+
+def test_zero_point_unpack_rejects_bad_input() -> None:
+    q = np.zeros((2, 16), dtype=np.uint8)
+    zp = np.zeros((2, 3), dtype=np.uint8)
+    packed_q, packed_z = quant.pack(q, zp)
+
+    with pytest.raises(ValueError, match="both packed_zero_points and zero_groups"):
+        quant.unpack(packed_q, packed_z)  # type: ignore[call-overload]
+    with pytest.raises(ValueError, match="both packed_zero_points and zero_groups"):
+        quant.unpack(packed_q, packed_z, None)  # type: ignore[call-overload]
+    with pytest.raises(ValueError, match="both packed_zero_points and zero_groups"):
+        quant.unpack(packed_q, zero_groups=3)  # type: ignore[call-overload]
+    with pytest.raises(ValueError, match="both packed_zero_points and zero_groups"):
+        quant.unpack(packed_q, None, 0)  # type: ignore[call-overload]
+
+    with pytest.raises(ValueError, match="non-negative"):
+        quant.unpack(packed_q, packed_z, -1)
+
+    # One packed word holds 8 nibbles, so 8 fits and 9 exceeds the packed width.
+    _, zp_full = quant.unpack(packed_q, packed_z, 8)
+    assert zp_full.shape == (2, 8)
+    with pytest.raises(ValueError, match="wider than the packed zero points"):
+        quant.unpack(packed_q, packed_z, 9)
+
+    # Zero groups round-trip as an empty (N, 0) array and still reject positive counts.
+    packed_q_empty, packed_z_empty = quant.pack(q, np.zeros((2, 0), dtype=np.uint8))
+    assert packed_z_empty.shape == (2, 0)
+    _, zp_empty = quant.unpack(packed_q_empty, packed_z_empty, 0)
+    assert zp_empty.shape == (2, 0)
+    assert zp_empty.dtype == np.uint8
+    with pytest.raises(ValueError, match="wider than the packed zero points"):
+        quant.unpack(packed_q_empty, packed_z_empty, 1)
 
 
 def test_group_scales_are_absmax_over_7_per_group() -> None:
