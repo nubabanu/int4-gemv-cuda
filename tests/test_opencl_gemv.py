@@ -45,10 +45,14 @@ def _make_fake_pyopencl(get_platforms: Callable[[], list[Any]]) -> types.ModuleT
 def _load_opencl_modules(monkeypatch: pytest.MonkeyPatch, get_platforms: Callable[[], list[Any]]) -> tuple[Any, Any]:
     fake_cl = _make_fake_pyopencl(get_platforms)
     monkeypatch.setitem(sys.modules, "pyopencl", fake_cl)
-    monkeypatch.delitem(sys.modules, "opencl.gemv", raising=False)
-    monkeypatch.delitem(sys.modules, "opencl.bench", raising=False)
+    for name in ("opencl.bench", "opencl.gemv", "opencl"):
+        monkeypatch.delitem(sys.modules, name, raising=False)
     gemv: Any = importlib.import_module("opencl.gemv")
     bench: Any = importlib.import_module("opencl.bench")
+    pkg: Any = sys.modules["opencl"]
+    for name, mod in (("opencl", pkg), ("opencl.gemv", gemv), ("opencl.bench", bench)):
+        sys.modules.pop(name, None)
+        monkeypatch.setitem(sys.modules, name, mod)
     return gemv, bench
 
 
