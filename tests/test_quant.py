@@ -22,6 +22,29 @@ def test_pack_unpack_round_trip(shape: tuple[int, int]) -> None:
     np.testing.assert_array_equal(quant.unpack(packed), q)
 
 
+def test_cpu_pack_unpack_exact_at_timed_group_and_one_other() -> None:
+    # 128 is the group size of the published kernels. 64 packs and unpacks exactly
+    # on the CPU and is not written into the Blackwell or T4 timing tables.
+    assert quant.TIMED_GROUP_SIZE == 128
+    assert quant.CHECKED_GROUP_SIZES == (128, 64)
+    rng = np.random.default_rng(21)
+    for g in quant.CHECKED_GROUP_SIZES:
+        n, groups = 4, 3
+        k = groups * g
+        s = np.float16(2.0**-7)
+        codes = rng.integers(-7, 8, size=(n, k))
+        codes[:, ::g] = 7  # every group reaches 7 * s, so its scale is s
+        w = (codes * np.float32(s)).astype(np.float16)
+        q, scales = quant.quantize(w, g)
+        assert scales.shape == (n, groups)
+        assert np.all(scales == s)
+        np.testing.assert_array_equal(q.astype(int) - 8, codes)
+        unpacked = quant.unpack(quant.pack(q))
+        np.testing.assert_array_equal(unpacked, q)
+        exact = (unpacked.astype(np.float64) - 8) * np.repeat(scales.astype(np.float64), g, axis=1)
+        np.testing.assert_array_equal(quant.dequantize(unpacked, scales, g).astype(np.float64), exact)
+
+
 def test_nibble_order() -> None:
     # column 8 * j + i sits in bits 4 * i .. 4 * i + 3 of word j
     q = np.array([[1, 2, 3, 4, 5, 6, 7, 8, 15, 0, 0, 0, 0, 0, 0, 9]], dtype=np.uint8)
