@@ -306,6 +306,8 @@ float16 scale s, the largest absolute weight of the group divided by 7. A weight
 is the symmetric format that GPTQ and Marlin use with group size 128. It costs 4.125 bits per
 weight, so a 4096 x 4096 layer is 8.65 MB instead of 33.55 MB in float16. The NumPy reference
 also packs and unpacks group size 64 exactly on the CPU. The committed timing tables do not use it.
+The NumPy reference also packs and unpacks one 4-bit zero point per group exactly on the CPU.
+The GPU kernels stay symmetric, and the committed timing tables do not use a zero point.
 
 `w4/quant.py` is the NumPy version of this format and the reference for everything else.
 `w4/torch_quant.py` does the same in torch, and the tests check that both give the same bits.
@@ -410,8 +412,10 @@ The committed Blackwell and T4 timing tables use group size 128. The NumPy refer
 and unpacks group size 64 exactly on the CPU (any positive multiple of 32 is accepted; 64 is the
 size the CPU test checks besides 128). That check does not change those timing tables.
 
-The format is symmetric with one scale per group and no zero points. Formats with zero points or
-reordered columns need a few more bytes and instructions.
+The NumPy reference packs and unpacks one 4-bit zero point per group, and that round trip is exact
+on the CPU. The GPU kernels are still symmetric: one scale per group and no zero point. Reordered
+columns still need a few more bytes and instructions. The committed timing tables do not use a
+zero point.
 
 Each layer is timed alone. In a model, kernels run back to back and the cache holds other data,
 so whole-model numbers will differ.

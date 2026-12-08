@@ -16,7 +16,11 @@ The format is the same in this file, in torch_quant.py and in csrc/kernels.cuh:
 This is the symmetric group-wise format that GPTQ and Marlin use with G = 128.
 The reference accepts any positive multiple of 32. CHECKED_GROUP_SIZES is (128, 64):
 64 packs and unpacks exactly on the CPU and is not in the committed timing tables.
+The NumPy pack and unpack can also store one 4-bit zero point per group. That round trip
+is exact on the CPU. The GPU kernels stay symmetric and do not read the zero point.
 """
+
+from typing import overload
 
 import numpy as np
 
@@ -54,29 +58,91 @@ def quantize(w: np.ndarray, group_size: int = 128) -> tuple[np.ndarray, np.ndarr
     return q.reshape(n, k).astype(np.uint8), scales
 
 
-def pack(q: np.ndarray) -> np.ndarray:
-    """uint8 [N, K] with values 0..15 -> int32 [N, K / 8]."""
-    q = np.asarray(q)
-    if q.dtype != np.uint8 or q.ndim != 2:
-        raise TypeError("q must be a 2-D uint8 array")
-    if q.size and q.max() > 15:
-        raise ValueError("q must hold 4-bit values 0..15")
-    n, k = q.shape
-    if k % 8:
-        raise ValueError("K must be a multiple of 8")
+def _require_uint4(name: str, values: np.ndarray) -> np.ndarray:
+    values = np.asarray(values)
+    if values.dtype != np.uint8 or values.ndim != 2:
+        raise TypeError(f"{name} must be a 2-D uint8 array")
+    if values.size and values.max() > 15:
+        raise ValueError(f"{name} must hold 4-bit values 0..15")
+    return values
+
+
+def _pack_uint4(values: np.ndarray) -> np.ndarray:
+    """uint8 [N, width], width a multiple of 8, values 0..15 -> int32 [N, width / 8]."""
+    n, width = values.shape
     shifts = 4 * np.arange(8, dtype=np.uint32)
-    words = q.reshape(n, k // 8, 8).astype(np.uint32) << shifts
+    words = values.reshape(n, width // 8, 8).astype(np.uint32) << shifts
     packed: np.ndarray = np.bitwise_or.reduce(words, axis=-1).astype(np.uint32).view(np.int32)
     return packed
 
 
-def unpack(packed: np.ndarray) -> np.ndarray:
-    """int32 [N, K / 8] -> uint8 [N, K]."""
+def _unpack_uint4(packed: np.ndarray) -> np.ndarray:
+    """int32 [N, words] -> uint8 [N, words * 8]. Column i sits in bits 4 * i .. 4 * i + 3."""
     p = np.ascontiguousarray(packed).view(np.uint32)
     n, words = p.shape
     shifts = 4 * np.arange(8, dtype=np.uint32)
     q = (p[..., None] >> shifts) & np.uint32(0xF)
     return q.reshape(n, words * 8).astype(np.uint8)
+
+
+@overload
+def pack(q: np.ndarray, zero_points: None = None) -> np.ndarray: ...
+
+
+@overload
+def pack(q: np.ndarray, zero_points: np.ndarray) -> tuple[np.ndarray, np.ndarray]: ...
+
+
+def pack(q: np.ndarray, zero_points: np.ndarray | None = None) -> np.ndarray | tuple[np.ndarray, np.ndarray]:
+    """uint8 [N, K] with values 0..15 -> int32 [N, K / 8].
+
+    If zero_points is given, it is uint8 [N, groups] with one value 0..15 per group.
+    Groups are padded to a multiple of 8 and packed with the same nibble order.
+    The returned weight words equal pack(q). The CUDA kernels read only those words.
+    """
+    q = _require_uint4("q", q)
+    n, k = q.shape
+    if k % 8:
+        raise ValueError("K must be a multiple of 8")
+    packed = _pack_uint4(q)
+    if zero_points is None:
+        return packed
+    zp = _require_uint4("zero_points", zero_points)
+    if zp.shape[0] != n:
+        raise ValueError(f"zero_points has {zp.shape[0]} rows, q has {n}")
+    pad = (-zp.shape[1]) % 8
+    if pad:
+        zp = np.pad(zp, ((0, 0), (0, pad)))
+    return packed, _pack_uint4(zp)
+
+
+@overload
+def unpack(packed: np.ndarray, packed_zero_points: None = None, zero_groups: None = None) -> np.ndarray: ...
+
+
+@overload
+def unpack(packed: np.ndarray, packed_zero_points: np.ndarray, zero_groups: int) -> tuple[np.ndarray, np.ndarray]: ...
+
+
+def unpack(
+    packed: np.ndarray, packed_zero_points: np.ndarray | None = None, zero_groups: int | None = None
+) -> np.ndarray | tuple[np.ndarray, np.ndarray]:
+    """int32 [N, K / 8] -> uint8 [N, K].
+
+    If packed_zero_points is given, also return the zero points trimmed to zero_groups
+    columns. Padding nibbles added by pack are dropped, so the round trip is exact.
+    """
+    q = _unpack_uint4(packed)
+    if packed_zero_points is None and zero_groups is None:
+        return q
+    if packed_zero_points is None or zero_groups is None:
+        raise ValueError("unpacking a zero point needs both packed_zero_points and zero_groups")
+    if zero_groups < 0:
+        raise ValueError(f"zero_groups must be non-negative, got {zero_groups}")
+    zp = _unpack_uint4(packed_zero_points)
+    if zero_groups > zp.shape[1]:
+        raise ValueError(f"zero_groups {zero_groups} is wider than the packed zero points ({zp.shape[1]})")
+    return q, zp[:, :zero_groups]
 
 
 def dequantize(q: np.ndarray, scales: np.ndarray, group_size: int = 128) -> np.ndarray:
