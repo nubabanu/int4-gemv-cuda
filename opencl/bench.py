@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: Apache-2.0
 # Copyright (c) 2026 Zuhal Karadavut
 
 """Time the OpenCL 4-bit GEMV on the AMD Radeon RX 6950 XT.
