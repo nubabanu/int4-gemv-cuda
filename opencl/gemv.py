@@ -19,6 +19,7 @@ from w4 import quant
 
 BOARD_NAME = "AMD Radeon RX 6950 XT"
 CL_DEVICE_BOARD_NAME_AMD = 0x4038
+CL_PLATFORM_NOT_FOUND_KHR = -1001
 FUSED_LOCAL = 128
 NAIVE_LOCAL = 64
 # Same pass bar as run_bench.py for the fused CUDA kernel.
@@ -28,7 +29,31 @@ _SOURCE = (Path(__file__).with_name("w4_gemv.cl")).read_text(encoding="utf-8")
 BUILD_OPTIONS = "-cl-std=CL1.2"
 
 
+def _has_extension(device: cl.Device, extension: str) -> bool:
+    try:
+        extensions = str(device.extensions).split()
+    except cl.Error:
+        return False
+    return extension in extensions
+
+
+def _is_platform_not_found(err: cl.Error) -> bool:
+    not_found: Any = getattr(getattr(cl, "status_code", None), "PLATFORM_NOT_FOUND_KHR", CL_PLATFORM_NOT_FOUND_KHR)
+    return bool(getattr(err, "code", None) == not_found)
+
+
+def _get_platforms() -> list[cl.Platform]:
+    try:
+        return list(cl.get_platforms())
+    except cl.Error as err:
+        if _is_platform_not_found(err):
+            return []
+        raise
+
+
 def board_name(device: cl.Device) -> str:
+    if not _has_extension(device, "cl_amd_device_attribute_query"):
+        return ""
     info: Any = getattr(cl.device_info, "BOARD_NAME_AMD", CL_DEVICE_BOARD_NAME_AMD)
     try:
         raw: Any = device.get_info(info)
@@ -41,7 +66,7 @@ def board_name(device: cl.Device) -> str:
 
 def list_devices() -> list[dict[str, Any]]:
     found: list[dict[str, Any]] = []
-    for platform in cl.get_platforms():
+    for platform in _get_platforms():
         for index, device in enumerate(platform.get_devices()):
             name = board_name(device)
             found.append(
@@ -60,7 +85,7 @@ def list_devices() -> list[dict[str, Any]]:
 def find_rx6950xt() -> tuple[cl.Platform, cl.Device] | None:
     """The device whose board name is exactly AMD Radeon RX 6950 XT."""
     matches: list[tuple[cl.Platform, cl.Device]] = []
-    for platform in cl.get_platforms():
+    for platform in _get_platforms():
         for device in platform.get_devices():
             if board_name(device) == BOARD_NAME:
                 matches.append((platform, device))
@@ -84,7 +109,7 @@ def device_facts(platform: cl.Platform, device: cl.Device) -> dict[str, Any]:
         "global_mem_size_bytes": int(device.global_mem_size),
         "global_mem_cache_size_bytes": int(device.global_mem_cache_size),
         "max_work_group_size": int(device.max_work_group_size),
-        "cl_khr_fp16": "cl_khr_fp16" in device.extensions,
+        "cl_khr_fp16": _has_extension(device, "cl_khr_fp16"),
     }
 
 
@@ -127,7 +152,7 @@ class Session:
             raise RuntimeError(f"refusing device board {board_name(device)!r}")
         if device.name == "gfx1036":
             raise RuntimeError("refusing gfx1036")
-        if "cl_khr_fp16" not in device.extensions:
+        if not _has_extension(device, "cl_khr_fp16"):
             raise RuntimeError("device has no cl_khr_fp16")
         if int(device.max_work_group_size) < FUSED_LOCAL:
             raise RuntimeError("work-group size 128 is not supported")

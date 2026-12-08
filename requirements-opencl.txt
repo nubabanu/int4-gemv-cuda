@@ -1,0 +1,4 @@
+# Optional OpenCL runner dependencies (AMD Radeon RX 6950 XT).
+# A working AMD OpenCL ICD driver is also required because PyOpenCL does not bundle a GPU driver.
+numpy>=2.4.6
+pyopencl==2026.1.5

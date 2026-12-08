@@ -59,6 +59,8 @@ def _problem(seed: int = 0) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
 
 def _check_large(session: Session, kind: str, x: np.ndarray, packed: np.ndarray, scales: np.ndarray) -> dict[str, Any]:
     y = session.run(kind, x, packed, scales, GROUP)
+    if not np.isfinite(y.astype(np.float64)).all():
+        raise AssertionError(f"large-shape {kind} produced a non-finite value")
     ref = quant.reference_gemv(x, packed, scales, GROUP)
     stats = quant.error_stats(y.astype(np.float64), ref)
     if stats["rel_fro_err"] > TOL_REL_FRO or stats["max_abs_err_normalized"] > TOL_MAX_NORM:

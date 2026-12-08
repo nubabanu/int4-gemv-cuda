@@ -324,8 +324,20 @@ cold-L2 measurement used for the tables above.
 | OpenCL naive | 660.22 us (614.184 to 785.62) | 52.4609614976826 GB/s |
 
 The 8192 x 8192 outputs matched the float64 NumPy reference (relative error 2.05e-4). File:
-`results/rx6950xt-opencl/results.json`. `python -m opencl.bench` repeats the run.
-`pytest tests/test_opencl_gemv.py` checks the small shape and skips when this board is absent.
+`results/rx6950xt-opencl/results.json`.
+
+To repeat the OpenCL run or hardware test, install the optional OpenCL Python dependencies and make
+sure a working AMD OpenCL ICD driver is installed on the host (PyOpenCL does not provide the device
+driver):
+
+```
+pip install -r requirements-opencl.txt
+python -m opencl.bench
+pytest tests/test_opencl_gemv.py
+```
+
+`pytest tests/test_opencl_gemv.py` runs the CPU-only discovery and validation tests everywhere and
+skips the GPU small-shape check when `pyopencl`, an OpenCL ICD, or this board is absent.
 
 ## What is measured
 
