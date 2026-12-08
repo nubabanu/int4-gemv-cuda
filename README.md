@@ -1,7 +1,7 @@
 # int4-gemv-cuda
 
 [![ci](https://github.com/zuhalsicim/int4-gemv-cuda/actions/workflows/ci.yml/badge.svg)](https://github.com/zuhalsicim/int4-gemv-cuda/actions/workflows/ci.yml)
-[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+[![License: Apache 2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
 [![CUDA](https://img.shields.io/badge/CUDA-sm__75%20%7C%20sm__86%20%7C%20sm__120-76B900)](src/)
 [![HF Space](https://img.shields.io/badge/Hugging%20Face-GPU%20Inference%20Lab-yellow)](https://huggingface.co/spaces/ZuhalSicim/gpu-inference-lab)
 

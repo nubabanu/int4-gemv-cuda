@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: Apache-2.0
 // Copyright (c) 2026 Zuhal Karadavut
 
 // OpenCL port of the arithmetic in w4/csrc/kernels.cuh and w4/quant.py.

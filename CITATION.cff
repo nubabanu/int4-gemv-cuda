@@ -18,7 +18,7 @@ authors:
     orcid: "https://orcid.org/0009-0008-0228-3282"
 repository-code: "https://github.com/zuhalsicim/int4-gemv-cuda"
 url: "https://zuhalsicimkaradavut.com/projects/int4-gemv-cuda/"
-license: MIT
+license: Apache-2.0
 keywords:
   - cuda
   - int4

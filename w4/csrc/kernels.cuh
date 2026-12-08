@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: Apache-2.0
 // Copyright (c) 2026 Zuhal Karadavut
 
 // 4-bit weight-only GEMV/GEMM for LLM decode, and two helpers (a dequantizer and a read kernel).
